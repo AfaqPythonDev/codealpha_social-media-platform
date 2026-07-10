@@ -28,7 +28,25 @@ async function renderStoriesBar(container) {
       `)
     }
 
-    container.innerHTML = `<div class="stories-bar card anim-fade-up">${items.join("")}</div>`
+    container.innerHTML = `
+      <div class="stories-tray card anim-fade-up">
+        <div class="stories-bar">${items.join("")}</div>
+        <button class="story-arrow prev hidden" aria-label="Scroll stories left">&#8249;</button>
+        <button class="story-arrow next hidden" aria-label="Scroll stories right">&#8250;</button>
+      </div>`
+
+    /* hover scroll arrows (desktop) */
+    const bar = container.querySelector(".stories-bar")
+    const prevArrow = container.querySelector(".story-arrow.prev")
+    const nextArrow = container.querySelector(".story-arrow.next")
+    const updateArrows = () => {
+      prevArrow.classList.toggle("hidden", bar.scrollLeft <= 4)
+      nextArrow.classList.toggle("hidden", bar.scrollLeft + bar.clientWidth >= bar.scrollWidth - 4)
+    }
+    prevArrow.addEventListener("click", () => bar.scrollBy({ left: -240, behavior: "smooth" }))
+    nextArrow.addEventListener("click", () => bar.scrollBy({ left: 240, behavior: "smooth" }))
+    bar.addEventListener("scroll", updateArrows, { passive: true })
+    updateArrows()
 
     container.querySelectorAll("[data-story-user]").forEach((btn) => {
       btn.addEventListener("click", () => {

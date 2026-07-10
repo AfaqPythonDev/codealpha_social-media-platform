@@ -23,23 +23,32 @@ async function loadFeed() {
   }
 }
 
-/* Sidebar with suggestions */
+/* Right column: suggestions panel */
 async function loadSidebar() {
   const sidebar = document.getElementById("sidebar")
   if (!sidebar) return
   sidebar.innerHTML = `
-    <div class="sidebar-user">
-      <a href="/profile/${escapeHtml(currentUser.username)}" class="avatar-ring">${avatarHtml(currentUser, "md")}</a>
-      <div style="min-width:0">
-        <a href="/profile/${escapeHtml(currentUser.username)}" style="font-weight:700;font-size:14px;display:block">${escapeHtml(currentUser.username)}</a>
-        <div style="font-size:13px;color:var(--muted)" class="truncate">${escapeHtml(currentUser.full_name)}</div>
+    <div class="rs-self">
+      <a href="/profile/${escapeHtml(currentUser.username)}">${avatarHtml(currentUser, "md")}</a>
+      <div class="info">
+        <a href="/profile/${escapeHtml(currentUser.username)}" class="username truncate">${escapeHtml(currentUser.username)}</a>
+        <div class="name truncate">${escapeHtml(currentUser.full_name || "")}</div>
       </div>
+      <button class="rs-switch" id="rs-switch">Switch</button>
     </div>
-    <div class="sidebar-heading">Suggested for you</div>
+    <div class="rs-header">
+      <span class="title">Suggested for you</span>
+      <a href="/explore" class="see-all">See All</a>
+    </div>
     <div id="suggestions"><div class="spinner" style="margin:20px auto"></div></div>
-    <div class="sidebar-links">
-      <a href="/explore">Explore</a> &middot; <a href="/messages">Messages</a> &middot; <a href="/settings">Settings</a> &middot; <a href="/insights">Insights</a>
+    <div class="rs-footer">
+      <div class="links">
+        <a href="/explore">About</a> &middot; <a href="/explore">Help</a> &middot; <a href="/explore">Press</a> &middot; <a href="/explore">API</a> &middot; <a href="/explore">Jobs</a> &middot; <a href="/settings#privacy">Privacy</a> &middot; <a href="/explore">Terms</a> &middot; <a href="/explore">Locations</a> &middot; <a href="/explore">Language</a>
+      </div>
+      <div class="copyright">&copy; 2026 VibeGram</div>
     </div>`
+
+  document.getElementById("rs-switch").addEventListener("click", logout)
 
   try {
     const { users } = await api("/api/users/suggestions")
@@ -55,7 +64,7 @@ async function loadSidebar() {
         <a href="/profile/${escapeHtml(u.username)}">${avatarHtml(u, "sm")}</a>
         <div class="info">
           <a class="username truncate" href="/profile/${escapeHtml(u.username)}">${escapeHtml(u.username)}</a>
-          <span class="meta">${u.follower_count} ${u.follower_count === 1 ? "follower" : "followers"}</span>
+          <span class="meta">${u.follower_count > 0 ? `${u.follower_count} ${u.follower_count === 1 ? "follower" : "followers"}` : "New to VibeGram"}</span>
         </div>
         <button class="follow-link">Follow</button>
       </div>`
