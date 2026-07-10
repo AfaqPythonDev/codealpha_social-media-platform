@@ -31,6 +31,7 @@ function renderLayout() {
       <button class="admin-tab active" data-tab="users">Users</button>
       <button class="admin-tab" data-tab="posts">Posts</button>
       <button class="admin-tab" data-tab="comments">Comments</button>
+      <button class="admin-tab" data-tab="reports">Reports <span id="reports-badge" class="badge badge-banned hidden" style="margin-left:4px"></span></button>
     </div>
     <div class="card table-scroll anim-fade-up" id="tab-content" style="padding:8px">
       <div class="spinner"></div>
@@ -51,6 +52,9 @@ const STAT_ICONS = {
   comments: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>',
   likes: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>',
   banned: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>',
+  stories: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="4"/></svg>',
+  messages: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16v12H5.17L4 17.17V4z"/></svg>',
+  reports: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
 }
 
 async function loadStats() {
@@ -62,7 +66,15 @@ async function loadStats() {
       { key: "comments", label: "Total comments", value: stats.comments },
       { key: "likes", label: "Total likes", value: stats.likes },
       { key: "banned", label: "Banned users", value: stats.banned },
+      { key: "stories", label: "Active stories", value: stats.stories },
+      { key: "messages", label: "Messages sent", value: stats.messages },
+      { key: "reports", label: "Pending reports", value: stats.pendingReports },
     ]
+    const badge = document.getElementById("reports-badge")
+    if (badge) {
+      badge.textContent = stats.pendingReports
+      badge.classList.toggle("hidden", stats.pendingReports === 0)
+    }
     document.getElementById("stats-grid").innerHTML = items
       .map(
         (s, i) => `
@@ -85,6 +97,7 @@ async function loadTab(tab) {
   try {
     if (tab === "users") await renderUsers(content)
     else if (tab === "posts") await renderPosts(content)
+    else if (tab === "reports") await renderReports(content)
     else await renderComments(content)
   } catch (err) {
     content.innerHTML = `<div class="empty-state"><h3>Failed to load</h3><p>${escapeHtml(err.message)}</p></div>`
@@ -243,6 +256,71 @@ async function renderComments(content) {
         toast(err.message, true)
       }
     })
+  })
+}
+
+async function renderReports(content) {
+  const { reports } = await api("/api/admin/reports")
+  if (reports.length === 0) {
+    content.innerHTML = '<div class="empty-state"><h3>No reports</h3><p>The community is behaving. Nothing to review.</p></div>'
+    return
+  }
+  content.innerHTML = `
+    <table class="admin-table">
+      <thead><tr><th>Type</th><th>Content</th><th>Owner</th><th>Reason</th><th>Reporter</th><th>Status</th><th>Actions</th></tr></thead>
+      <tbody>
+        ${reports
+          .map(
+            (r) => `
+        <tr data-id="${r.id}">
+          <td style="text-transform:capitalize;font-weight:600">${escapeHtml(r.target_type)}</td>
+          <td style="max-width:220px"><span class="truncate" style="max-width:200px;display:inline-block">${escapeHtml(r.target_preview || "(deleted)")}</span></td>
+          <td>${r.target_owner ? `<a href="/profile/${escapeHtml(r.target_owner)}" style="font-weight:600">${escapeHtml(r.target_owner)}</a>` : '<span style="color:var(--muted)">—</span>'}</td>
+          <td style="max-width:200px"><span class="truncate" style="max-width:180px;display:inline-block" title="${escapeHtml(r.reason)}">${escapeHtml(r.reason)}</span></td>
+          <td style="color:var(--muted)">${escapeHtml(r.reporter_username)}</td>
+          <td>${
+            r.status === "pending"
+              ? '<span class="badge badge-banned">Pending</span>'
+              : r.status === "actioned"
+                ? '<span class="badge badge-active">Actioned</span>'
+                : '<span class="badge">Dismissed</span>'
+          }</td>
+          <td>
+            ${
+              r.status === "pending"
+                ? `<div style="display:flex;gap:6px;flex-wrap:wrap">
+              <button class="btn btn-outline btn-sm report-dismiss">Dismiss</button>
+              ${r.target_type !== "user" ? '<button class="btn btn-danger btn-sm report-remove">Remove content</button>' : ""}
+              <button class="btn btn-danger btn-sm report-ban">Ban user</button>
+            </div>`
+                : ""
+            }
+          </td>
+        </tr>`,
+          )
+          .join("")}
+      </tbody>
+    </table>`
+
+  const resolve = async (id, action, confirmMsg) => {
+    if (confirmMsg && !confirm(confirmMsg)) return
+    try {
+      await api(`/api/admin/reports/${id}/resolve`, { method: "POST", body: JSON.stringify({ action }) })
+      toast("Report resolved")
+      loadTab("reports")
+      loadStats()
+    } catch (err) {
+      toast(err.message, true)
+    }
+  }
+  content.querySelectorAll(".report-dismiss").forEach((btn) => {
+    btn.addEventListener("click", () => resolve(btn.closest("tr").dataset.id, "dismiss"))
+  })
+  content.querySelectorAll(".report-remove").forEach((btn) => {
+    btn.addEventListener("click", () => resolve(btn.closest("tr").dataset.id, "remove", "Permanently delete the reported content?"))
+  })
+  content.querySelectorAll(".report-ban").forEach((btn) => {
+    btn.addEventListener("click", () => resolve(btn.closest("tr").dataset.id, "ban", "Ban the user who created this content?"))
   })
 }
 
