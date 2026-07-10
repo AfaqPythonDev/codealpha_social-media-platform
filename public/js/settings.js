@@ -173,13 +173,24 @@ const tabs = {
     })
     fileInput.addEventListener("change", () => {
       const file = fileInput.files[0]
-      fileInput.value = ""
       if (!file) return
-      if (file.size > 8 * 1024 * 1024) return toast("Image is too large (max 8MB)", true)
+      if (file.size > 8 * 1024 * 1024) {
+        fileInput.value = ""
+        return toast("Image is too large (max 8MB)", true)
+      }
       const img = new Image()
       const reader = new FileReader()
-      reader.onload = () => { img.src = reader.result }
       img.onload = () => openCropModal(img)
+      reader.onload = () => {
+        // Clear only after the file has been fully read, so the file
+        // handle stays valid while FileReader is working.
+        fileInput.value = ""
+        img.src = reader.result
+      }
+      reader.onerror = () => {
+        fileInput.value = ""
+        toast("Could not read the selected file", true)
+      }
       reader.readAsDataURL(file)
     })
 
