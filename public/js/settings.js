@@ -173,28 +173,116 @@ const tabs = {
     })
     fileInput.addEventListener("change", () => {
       const file = fileInput.files[0]
+      fileInput.value = ""
       if (!file) return
       if (file.size > 8 * 1024 * 1024) return toast("Image is too large (max 8MB)", true)
       const img = new Image()
       const reader = new FileReader()
       reader.onload = () => { img.src = reader.result }
-      img.onload = () => {
-        // Downscale to max 320px square, center-cropped
-        const size = 320
-        const canvas = document.createElement("canvas")
-        canvas.width = size
-        canvas.height = size
-        const ctx = canvas.getContext("2d")
-        const s = Math.min(img.width, img.height)
-        ctx.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, size, size)
-        pendingAvatar = canvas.toDataURL("image/jpeg", 0.85)
-        document.getElementById("ep-avatar-preview").innerHTML =
-          `<img class="avatar avatar-lg" src="${pendingAvatar}" alt="New profile photo" />`
-        fileInput.value = ""
-        refreshDirty()
-      }
+      img.onload = () => openCropModal(img)
       reader.readAsDataURL(file)
     })
+
+    /* ---- interactive crop modal ---- */
+    function openCropModal(img) {
+      const VIEW = 320 // crop viewport size (square, circular mask)
+      const modal = openModal("Crop photo", `
+        <div class="ep-crop">
+          <div class="ep-crop-stage" id="crop-stage">
+            <canvas id="crop-canvas" width="${VIEW}" height="${VIEW}"></canvas>
+            <div class="ep-crop-mask" aria-hidden="true"></div>
+          </div>
+          <p class="ep-crop-hint">Drag to reposition &middot; Use the slider to zoom</p>
+          <div class="ep-crop-zoom">
+            <span aria-hidden="true" class="ep-zoom-icon">&minus;</span>
+            <input type="range" id="crop-zoom" min="100" max="300" value="100" aria-label="Zoom" />
+            <span aria-hidden="true" class="ep-zoom-icon">+</span>
+          </div>
+          <div class="ep-crop-actions">
+            <button type="button" class="btn btn-secondary" id="crop-cancel">Cancel</button>
+            <button type="button" class="btn btn-primary" id="crop-save">Apply</button>
+          </div>
+        </div>`)
+
+      const canvas = modal.querySelector("#crop-canvas")
+      const ctx = canvas.getContext("2d")
+      const zoomEl = modal.querySelector("#crop-zoom")
+      const stage = modal.querySelector("#crop-stage")
+
+      // Base scale so the image fully covers the viewport at zoom = 1
+      const baseScale = Math.max(VIEW / img.width, VIEW / img.height)
+      let zoom = 1
+      let offsetX = 0 // pan in canvas px, 0 = centered
+      let offsetY = 0
+
+      const drawW = () => img.width * baseScale * zoom
+      const drawH = () => img.height * baseScale * zoom
+      const clampPan = () => {
+        const maxX = Math.max(0, (drawW() - VIEW) / 2)
+        const maxY = Math.max(0, (drawH() - VIEW) / 2)
+        offsetX = Math.max(-maxX, Math.min(maxX, offsetX))
+        offsetY = Math.max(-maxY, Math.min(maxY, offsetY))
+      }
+      const render = () => {
+        clampPan()
+        ctx.fillStyle = "#000"
+        ctx.fillRect(0, 0, VIEW, VIEW)
+        ctx.drawImage(img, (VIEW - drawW()) / 2 + offsetX, (VIEW - drawH()) / 2 + offsetY, drawW(), drawH())
+      }
+      render()
+
+      /* drag to pan (mouse + touch via pointer events) */
+      let dragging = false, lastX = 0, lastY = 0
+      stage.addEventListener("pointerdown", (e) => {
+        dragging = true
+        lastX = e.clientX
+        lastY = e.clientY
+        stage.setPointerCapture(e.pointerId)
+      })
+      stage.addEventListener("pointermove", (e) => {
+        if (!dragging) return
+        offsetX += e.clientX - lastX
+        offsetY += e.clientY - lastY
+        lastX = e.clientX
+        lastY = e.clientY
+        render()
+      })
+      stage.addEventListener("pointerup", () => { dragging = false })
+      stage.addEventListener("pointercancel", () => { dragging = false })
+
+      /* zoom slider (keeps current center) */
+      zoomEl.addEventListener("input", () => {
+        const newZoom = Number(zoomEl.value) / 100
+        const ratio = newZoom / zoom
+        offsetX *= ratio
+        offsetY *= ratio
+        zoom = newZoom
+        render()
+      })
+
+      /* scroll wheel zoom for convenience */
+      stage.addEventListener("wheel", (e) => {
+        e.preventDefault()
+        const next = Math.max(100, Math.min(300, Number(zoomEl.value) - Math.sign(e.deltaY) * 10))
+        zoomEl.value = next
+        zoomEl.dispatchEvent(new Event("input"))
+      }, { passive: false })
+
+      modal.querySelector("#crop-cancel").addEventListener("click", closeModal)
+      modal.querySelector("#crop-save").addEventListener("click", () => {
+        // Export the visible viewport region at 320px
+        const out = document.createElement("canvas")
+        out.width = VIEW
+        out.height = VIEW
+        const octx = out.getContext("2d")
+        octx.drawImage(canvas, 0, 0)
+        pendingAvatar = out.toDataURL("image/jpeg", 0.85)
+        document.getElementById("ep-avatar-preview").innerHTML =
+          `<img class="avatar avatar-lg" src="${pendingAvatar}" alt="New profile photo" />`
+        closeModal()
+        refreshDirty()
+      })
+    }
 
     /* ---- live username availability ---- */
     const usernameEl = document.getElementById("s-username")
