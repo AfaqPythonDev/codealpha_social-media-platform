@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Settings &middot; VibeGram</title>
+  <meta name="description" content="Manage your VibeGram account settings." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Pacifico&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <nav class="navbar" id="navbar"></nav>
+
+  <main class="container">
+    <div class="settings-layout">
+      <aside class="settings-nav card anim-fade-up" id="settings-nav">
+        <button class="settings-tab active" data-tab="profile">Edit profile</button>
+        <button class="settings-tab" data-tab="security">Password &amp; security</button>
+        <button class="settings-tab" data-tab="privacy">Privacy</button>
+        <button class="settings-tab" data-tab="notifications">Notifications</button>
+        <button class="settings-tab" data-tab="requests">Follow requests</button>
+        <button class="settings-tab" data-tab="close-friends">Close friends</button>
+        <button class="settings-tab" data-tab="blocked">Blocked &amp; muted</button>
+        <button class="settings-tab" data-tab="content">Saved &amp; archived</button>
+        <button class="settings-tab" data-tab="account">Account</button>
+      </aside>
+      <section class="settings-content card anim-fade-up" id="settings-content">
+        <div class="spinner"></div>
+      </section>
+    </div>
+  </main>
+
+  <script src="/js/app.js"></script>
+  <script src="/js/post-card.js"></script>
+  <script src="/js/settings.js"></script>
+</body>
+</html>

@@ -93,13 +93,20 @@ function renderNavbar(user) {
         <div class="search-results hidden" id="search-results"></div>
       </div>
       <div class="nav-actions">
-        <a href="/" class="nav-icon-btn" aria-label="Home">
+        <a href="/" class="nav-icon-btn" aria-label="Home" title="Home">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
         </a>
-        <button class="nav-icon-btn" id="nav-create" aria-label="Create post">
+        <a href="/explore" class="nav-icon-btn" aria-label="Explore" title="Explore">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+        </a>
+        <a href="/messages" class="nav-icon-btn" aria-label="Messages" title="Messages" style="position:relative">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+          <span class="nav-badge hidden" id="msg-badge"></span>
+        </a>
+        <button class="nav-icon-btn" id="nav-create" aria-label="Create post" title="Create post">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="4"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
         </button>
-        <button class="nav-icon-btn" id="nav-notifications" aria-label="Notifications">
+        <button class="nav-icon-btn" id="nav-notifications" aria-label="Notifications" title="Notifications" style="position:relative">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
           <span class="nav-badge hidden" id="notif-badge"></span>
         </button>
@@ -107,8 +114,11 @@ function renderNavbar(user) {
         <a href="/admin" class="nav-icon-btn" aria-label="Admin panel" title="Admin panel">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
         </a>` : ""}
-        <a href="/profile/${escapeHtml(user.username)}" class="nav-icon-btn" aria-label="My profile">
+        <a href="/profile/${escapeHtml(user.username)}" class="nav-icon-btn" aria-label="My profile" title="My profile">
           ${avatarHtml(user, "sm")}
+        </a>
+        <a href="/settings" class="nav-icon-btn" aria-label="Settings" title="Settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
         </a>
         <button class="nav-icon-btn" id="nav-logout" aria-label="Log out" title="Log out">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
@@ -121,6 +131,25 @@ function renderNavbar(user) {
   document.getElementById("nav-notifications").addEventListener("click", openNotificationsModal)
   setupSearch()
   refreshNotifBadge()
+  refreshMsgBadge()
+  setInterval(() => {
+    refreshNotifBadge()
+    refreshMsgBadge()
+  }, 30000)
+}
+
+async function refreshMsgBadge() {
+  try {
+    const { count } = await api("/api/messages/unread-count")
+    const badge = document.getElementById("msg-badge")
+    if (!badge) return
+    if (count > 0) {
+      badge.textContent = count > 9 ? "9+" : count
+      badge.classList.remove("hidden")
+    } else {
+      badge.classList.add("hidden")
+    }
+  } catch {}
 }
 
 async function refreshNotifBadge() {
@@ -219,8 +248,17 @@ function openCreateModal() {
     </div>
     <div class="field">
       <label for="cp-caption">Caption</label>
-      <textarea class="input" id="cp-caption" placeholder="Write a caption..." maxlength="2200"></textarea>
+      <textarea class="input" id="cp-caption" placeholder="Write a caption... Use #hashtags and @mentions" maxlength="2200"></textarea>
     </div>
+    <div class="field">
+      <label for="cp-location">Location (optional)</label>
+      <input type="text" class="input" id="cp-location" placeholder="Add location" maxlength="120" />
+    </div>
+    <div class="field">
+      <label for="cp-tags">Tag people (optional, comma-separated usernames)</label>
+      <input type="text" class="input" id="cp-tags" placeholder="e.g. alice, bob" />
+    </div>
+    <label class="check-row"><input type="checkbox" id="cp-comments" checked /> Allow comments</label>
     <button class="btn btn-primary btn-full" id="cp-submit">Share</button>`
   )
 
@@ -246,6 +284,9 @@ function openCreateModal() {
         body: JSON.stringify({
           caption: modal.querySelector("#cp-caption").value,
           imageUrl: imageInput.value,
+          location: modal.querySelector("#cp-location").value,
+          taggedUsers: modal.querySelector("#cp-tags").value.split(",").map((s) => s.trim()).filter(Boolean),
+          commentsEnabled: modal.querySelector("#cp-comments").checked,
         }),
       })
       closeModal()
@@ -271,7 +312,15 @@ async function openNotificationsModal() {
       body.innerHTML = '<div class="empty-state"><h3>No notifications yet</h3><p>Likes, comments and follows will show up here.</p></div>'
       return
     }
-    const label = { like: "liked your post", comment: "commented on your post", follow: "started following you" }
+    const label = {
+      like: "liked your post",
+      comment: "commented on your post",
+      follow: "started following you",
+      follow_request: "requested to follow you",
+      follow_accept: "accepted your follow request",
+      tag: "tagged you in a post",
+      message: "sent you a message",
+    }
     body.innerHTML = notifications
       .map(
         (n) => `

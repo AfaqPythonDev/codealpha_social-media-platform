@@ -119,15 +119,37 @@ router.get("/saved", requireAuth, async (req, res) => {
 router.get("/archived", requireAuth, async (req, res) => {
   try {
     const posts = await sql`
-      SELECT p.id, p.caption, p.image_url, p.location, p.created_at,
+      SELECT p.id, p.caption, p.image_url, p.location, p.created_at, p.comments_enabled, p.is_archived,
+        u.id AS user_id, u.username, u.full_name, u.avatar_url,
         (SELECT COUNT(*)::int FROM likes l WHERE l.post_id = p.id) AS like_count,
-        (SELECT COUNT(*)::int FROM comments c WHERE c.post_id = p.id) AS comment_count
-      FROM posts p WHERE p.user_id = ${req.user.id} AND p.is_archived = TRUE
+        (SELECT COUNT(*)::int FROM comments c WHERE c.post_id = p.id) AS comment_count,
+        EXISTS(SELECT 1 FROM likes l WHERE l.post_id = p.id AND l.user_id = ${req.user.id}) AS liked_by_me,
+        EXISTS(SELECT 1 FROM saved_posts s WHERE s.post_id = p.id AND s.user_id = ${req.user.id}) AS saved_by_me,
+        COALESCE((SELECT ARRAY_AGG(h.tag) FROM post_hashtags h WHERE h.post_id = p.id), '{}') AS hashtags,
+        COALESCE((SELECT ARRAY_AGG(tu.username) FROM post_tags pt JOIN users tu ON tu.id = pt.user_id WHERE pt.post_id = p.id), '{}') AS tagged_users
+      FROM posts p JOIN users u ON u.id = p.user_id
+      WHERE p.user_id = ${req.user.id} AND p.is_archived = TRUE
       ORDER BY p.created_at DESC
     `
     res.json({ posts })
   } catch (err) {
     res.status(500).json({ error: "Failed to load archive" })
+  }
+})
+
+// Single post (visible to viewer, or own archived post)
+router.get("/:id(\\d+)", requireAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id)
+    const rows = await sql.query(
+      `${VISIBLE_SELECT.replace("WHERE p.is_archived = FALSE", "WHERE (p.is_archived = FALSE OR p.user_id = $1)")} AND p.id = $2 LIMIT 1`,
+      [req.user.id, id]
+    )
+    if (rows.length === 0) return res.status(404).json({ error: "Post not found" })
+    res.json({ post: rows[0] })
+  } catch (err) {
+    console.error("[v0] Single post error:", err)
+    res.status(500).json({ error: "Failed to load post" })
   }
 })
 

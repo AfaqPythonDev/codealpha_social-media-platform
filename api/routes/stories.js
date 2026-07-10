@@ -109,6 +109,54 @@ router.get("/:id/viewers", requireAuth, async (req, res) => {
   }
 })
 
+// Reply to a story (sends a DM to the story owner)
+router.post("/:id/reply", requireAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id)
+    const { text } = req.body || {}
+    if (!text?.trim()) return res.status(400).json({ error: "Reply cannot be empty" })
+    if (text.length > 500) return res.status(400).json({ error: "Reply is too long" })
+
+    const rows = await sql`SELECT user_id FROM stories WHERE id = ${id} AND expires_at > NOW()`
+    if (rows.length === 0) return res.status(404).json({ error: "Story not found or expired" })
+    const targetId = rows[0].user_id
+    if (targetId === req.user.id) return res.status(400).json({ error: "You cannot reply to your own story" })
+
+    const blocked = await sql`
+      SELECT 1 FROM blocks WHERE (blocker_id = ${req.user.id} AND blocked_id = ${targetId}) OR (blocker_id = ${targetId} AND blocked_id = ${req.user.id})
+    `
+    if (blocked.length > 0) return res.status(403).json({ error: "You cannot message this user" })
+
+    // Reuse or create 1-on-1 conversation
+    let convoId
+    const existing = await sql`
+      SELECT c.id FROM conversations c
+      JOIN conversation_participants a ON a.conversation_id = c.id AND a.user_id = ${req.user.id}
+      JOIN conversation_participants b ON b.conversation_id = c.id AND b.user_id = ${targetId}
+      WHERE c.is_group = FALSE LIMIT 1
+    `
+    if (existing.length > 0) {
+      convoId = existing[0].id
+    } else {
+      const convo = await sql`INSERT INTO conversations (is_group, created_by) VALUES (FALSE, ${req.user.id}) RETURNING id`
+      convoId = convo[0].id
+      await sql`INSERT INTO conversation_participants (conversation_id, user_id) VALUES (${convoId}, ${req.user.id}), (${convoId}, ${targetId})`
+    }
+    await sql`
+      INSERT INTO messages (conversation_id, sender_id, content, story_reply_id)
+      VALUES (${convoId}, ${req.user.id}, ${"Replied to your story: " + text.trim()}, ${id})
+    `
+    const prefs = await sql`SELECT notif_prefs FROM users WHERE id = ${targetId}`
+    if (prefs[0]?.notif_prefs?.messages !== false) {
+      await sql`INSERT INTO notifications (user_id, actor_id, type) VALUES (${targetId}, ${req.user.id}, 'message')`
+    }
+    res.json({ ok: true, conversationId: convoId })
+  } catch (err) {
+    console.error("[v0] Story reply error:", err)
+    res.status(500).json({ error: "Failed to send reply" })
+  }
+})
+
 // Delete own story
 router.delete("/:id", requireAuth, async (req, res) => {
   try {
