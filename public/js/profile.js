@@ -96,16 +96,35 @@ async function loadProfile() {
 }
 
 function wireAvatarStoryRing(profile) {
+  const isMe = profile.id === currentUser.id
   api(`/api/stories/user/${encodeURIComponent(profile.username)}`)
     .then(({ stories }) => {
-      if (!stories || stories.length === 0) return
       const wrap = document.getElementById("pf-avatar")
       if (!wrap) return
-      wrap.classList.add("has-story")
-      wrap.style.cursor = "pointer"
-      wrap.setAttribute("role", "button")
-      wrap.setAttribute("aria-label", `View ${profile.username}'s story`)
-      wrap.addEventListener("click", () => openStoryViewer(profile.username))
+      const hasStory = stories && stories.length > 0
+      if (hasStory) {
+        wrap.classList.add("has-story")
+        wrap.style.cursor = "pointer"
+        wrap.setAttribute("role", "button")
+        wrap.setAttribute("aria-label", `View ${profile.username}'s story`)
+        wrap.addEventListener("click", (e) => {
+          if (e.target.classList.contains("pf-story-add")) return
+          openStoryViewer(profile.username)
+        })
+      }
+      // Own profile: "+" badge on the ring opens the story creator
+      if (isMe) {
+        const badge = document.createElement("button")
+        badge.className = "pf-story-add"
+        badge.setAttribute("aria-label", "Create a story")
+        badge.textContent = "+"
+        badge.addEventListener("click", (e) => {
+          e.stopPropagation()
+          openStoryCreator(() => wireAvatarStoryRing(profile))
+        })
+        wrap.style.position = "relative"
+        wrap.appendChild(badge)
+      }
     })
     .catch(() => {})
 }

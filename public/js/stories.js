@@ -49,76 +49,29 @@ async function renderStoriesBar(container) {
     updateArrows()
 
     container.querySelectorAll("[data-story-user]").forEach((btn) => {
-      btn.addEventListener("click", () => {
+      btn.addEventListener("click", (e) => {
         const u = btn.dataset.storyUser
         if (u === "me") {
-          if (mine) openStoryViewer(currentUser.username)
-          else openCreateStoryModal(container)
+          // Clicking the small "+" badge always opens the creator;
+          // clicking the ring opens the viewer if a story exists
+          if (e.target.classList.contains("story-add") || !mine) {
+            openStoryCreator(() => renderStoriesBar(container))
+          } else {
+            openStoryViewer(currentUser.username)
+          }
         } else {
           openStoryViewer(u)
         }
       })
     })
-
-    // Long-press or right side: allow adding a new story even if you have one
-    const myBubble = container.querySelector('[data-story-user="me"]')
-    if (mine && myBubble) {
-      myBubble.addEventListener("contextmenu", (e) => {
-        e.preventDefault()
-        openCreateStoryModal(container)
-      })
-    }
   } catch {
     container.innerHTML = ""
   }
 }
 
+/* Legacy alias — the full-screen creator lives in story-creator.js */
 function openCreateStoryModal(barContainer) {
-  const modal = openModal(
-    "New story",
-    `
-    <div class="field">
-      <label for="st-image">Image URL (optional)</label>
-      <input type="url" class="input" id="st-image" placeholder="https://example.com/photo.jpg" />
-    </div>
-    <div class="field">
-      <label for="st-text">Text (optional)</label>
-      <textarea class="input" id="st-text" maxlength="500" placeholder="Say something..."></textarea>
-    </div>
-    <div class="field">
-      <label for="st-bg">Background</label>
-      <select class="input" id="st-bg">
-        <option value="#16213e">Midnight</option>
-        <option value="#e11d48">Rose</option>
-        <option value="#0f766e">Teal</option>
-        <option value="#7c2d12">Ember</option>
-        <option value="#111827">Charcoal</option>
-      </select>
-    </div>
-    <label class="check-row"><input type="checkbox" id="st-cf" /> Share to Close Friends only</label>
-    <button class="btn btn-primary btn-full" id="st-submit">Share story</button>`
-  )
-  modal.querySelector("#st-submit").addEventListener("click", async () => {
-    const imageUrl = modal.querySelector("#st-image").value.trim()
-    const textContent = modal.querySelector("#st-text").value.trim()
-    if (!imageUrl && !textContent) return toast("Add an image or some text", true)
-    try {
-      await api("/api/stories", {
-        method: "POST",
-        body: JSON.stringify({
-          imageUrl: imageUrl || null,
-          textOverlay: textContent || null,
-          bgColor: modal.querySelector("#st-bg").value,
-          closeFriendsOnly: modal.querySelector("#st-cf").checked,
-        }),
-      })
-      closeModal()
-      toast("Story shared!")
-      if (barContainer) renderStoriesBar(barContainer)
-    } catch (err) {
-      toast(err.message, true)
-    }
-  })
+  openStoryCreator(() => { if (barContainer) renderStoriesBar(barContainer) })
 }
 
 async function openStoryViewer(username) {
