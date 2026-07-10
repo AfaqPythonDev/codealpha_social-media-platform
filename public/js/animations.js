@@ -136,7 +136,7 @@
     if (!hasGsap || !window.ScrollTrigger) return
     let ticking = false
     const apply = () => {
-      document.querySelectorAll(".post-media img, .post-media video").forEach((img) => {
+      document.querySelectorAll(".post-image-wrap img, .post-image-wrap video").forEach((img) => {
         if (img.dataset.plx) return
         img.dataset.plx = "1"
         img.style.willChange = "transform"
@@ -147,7 +147,7 @@
           {
             yPercent: 4,
             ease: "none",
-            scrollTrigger: { trigger: img.closest(".post-media") || img, scrub: 0.6, start: "top bottom", end: "bottom top" },
+            scrollTrigger: { trigger: img.closest(".post-image-wrap") || img, scrub: 0.6, start: "top bottom", end: "bottom top" },
           }
         )
       })

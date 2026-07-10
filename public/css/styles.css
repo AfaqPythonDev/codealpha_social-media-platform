@@ -524,7 +524,7 @@ textarea.input { resize: vertical; min-height: 80px; }
 }
 .post-card:hover { box-shadow: var(--shadow-lg); transform: translateY(-3px); }
 /* clip parallax-scaled media */
-.post-media { overflow: hidden; }
+.post-image-wrap { overflow: hidden; }
 .post-header {
   display: flex;
   align-items: center;
