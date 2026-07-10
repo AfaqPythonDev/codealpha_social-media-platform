@@ -1,10 +1,12 @@
 import { Router } from "express"
+import bcrypt from "bcryptjs"
 import { sql } from "../lib/db.js"
 import { requireAuth } from "../lib/auth.js"
 
 const router = Router()
 
-// Suggested users (not followed yet)
+// ---------- discovery ----------
+
 router.get("/suggestions", requireAuth, async (req, res) => {
   try {
     const users = await sql`
@@ -12,8 +14,9 @@ router.get("/suggestions", requireAuth, async (req, res) => {
         (SELECT COUNT(*)::int FROM follows f WHERE f.following_id = u.id) AS follower_count
       FROM users u
       WHERE u.id <> ${req.user.id}
-        AND u.is_banned = FALSE
+        AND u.is_banned = FALSE AND u.is_deactivated = FALSE
         AND NOT EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = ${req.user.id} AND f.following_id = u.id)
+        AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = ${req.user.id} AND b.blocked_id = u.id) OR (b.blocker_id = u.id AND b.blocked_id = ${req.user.id}))
       ORDER BY follower_count DESC, u.created_at DESC
       LIMIT 5
     `
@@ -24,27 +27,39 @@ router.get("/suggestions", requireAuth, async (req, res) => {
   }
 })
 
-// Search users
+// Search users + hashtags
 router.get("/search", requireAuth, async (req, res) => {
   try {
     const q = (req.query.q || "").toString().trim()
-    if (!q) return res.json({ users: [] })
-    const pattern = `%${q}%`
-    const users = await sql`
-      SELECT id, username, full_name, avatar_url
-      FROM users
-      WHERE (username ILIKE ${pattern} OR full_name ILIKE ${pattern}) AND is_banned = FALSE
-      ORDER BY username ASC
-      LIMIT 20
-    `
-    res.json({ users })
+    if (!q) return res.json({ users: [], hashtags: [] })
+    const pattern = `%${q.replace(/^[@#]/, "")}%`
+    const [users, hashtags] = await Promise.all([
+      sql`
+        SELECT id, username, full_name, avatar_url, is_private
+        FROM users
+        WHERE (username ILIKE ${pattern} OR full_name ILIKE ${pattern})
+          AND is_banned = FALSE AND is_deactivated = FALSE
+          AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = users.id AND b.blocked_id = ${req.user.id}) OR (b.blocker_id = ${req.user.id} AND b.blocked_id = users.id))
+        ORDER BY username ASC
+        LIMIT 15
+      `,
+      sql`
+        SELECT tag, COUNT(*)::int AS post_count
+        FROM post_hashtags
+        WHERE tag ILIKE ${pattern}
+        GROUP BY tag ORDER BY post_count DESC
+        LIMIT 10
+      `,
+    ])
+    res.json({ users, hashtags })
   } catch (err) {
     console.error("[v0] Search error:", err)
     res.status(500).json({ error: "Search failed" })
   }
 })
 
-// Notifications
+// ---------- notifications ----------
+
 router.get("/notifications", requireAuth, async (req, res) => {
   try {
     const notifications = await sql`
@@ -73,19 +88,34 @@ router.get("/notifications/unread-count", requireAuth, async (req, res) => {
   }
 })
 
-// Update own profile
+// ---------- own account: profile / security / privacy / prefs ----------
+
 router.put("/me", requireAuth, async (req, res) => {
   try {
-    const { fullName, bio, avatarUrl } = req.body || {}
+    const { fullName, bio, avatarUrl, website, username } = req.body || {}
     if (bio && bio.length > 300) return res.status(400).json({ error: "Bio is too long (max 300 chars)" })
     if (fullName && fullName.length > 100) return res.status(400).json({ error: "Name is too long" })
+    if (website && website.length > 255) return res.status(400).json({ error: "Website is too long" })
+
+    let newUsername = req.user.username
+    if (username && username.toLowerCase() !== req.user.username) {
+      if (!/^[a-zA-Z0-9_.]{3,30}$/.test(username)) {
+        return res.status(400).json({ error: "Username must be 3-30 chars (letters, numbers, _ and .)" })
+      }
+      const taken = await sql`SELECT id FROM users WHERE username = ${username.toLowerCase()} AND id <> ${req.user.id}`
+      if (taken.length > 0) return res.status(409).json({ error: "Username already taken" })
+      newUsername = username.toLowerCase()
+    }
+
     const rows = await sql`
-      UPDATE users
-      SET full_name = ${fullName ?? req.user.full_name},
-          bio = ${bio ?? req.user.bio},
-          avatar_url = ${avatarUrl ?? req.user.avatar_url}
+      UPDATE users SET
+        username = ${newUsername},
+        full_name = ${fullName ?? req.user.full_name},
+        bio = ${bio ?? req.user.bio},
+        avatar_url = ${avatarUrl ?? req.user.avatar_url},
+        website = ${website ?? req.user.website}
       WHERE id = ${req.user.id}
-      RETURNING id, username, email, full_name, bio, avatar_url, is_admin
+      RETURNING id, username, email, full_name, bio, avatar_url, website, is_admin, is_private, account_type, notif_prefs
     `
     res.json({ user: rows[0] })
   } catch (err) {
@@ -94,73 +124,392 @@ router.put("/me", requireAuth, async (req, res) => {
   }
 })
 
-// Get profile by username
+router.put("/me/password", requireAuth, async (req, res) => {
+  try {
+    const { currentPassword, newPassword } = req.body || {}
+    if (!currentPassword || !newPassword) return res.status(400).json({ error: "Both passwords are required" })
+    if (newPassword.length < 6) return res.status(400).json({ error: "New password must be at least 6 characters" })
+    const rows = await sql`SELECT password_hash FROM users WHERE id = ${req.user.id}`
+    const valid = await bcrypt.compare(currentPassword, rows[0].password_hash)
+    if (!valid) return res.status(401).json({ error: "Current password is incorrect" })
+    const hash = await bcrypt.hash(newPassword, 10)
+    await sql`UPDATE users SET password_hash = ${hash} WHERE id = ${req.user.id}`
+    res.json({ ok: true })
+  } catch (err) {
+    console.error("[v0] Password change error:", err)
+    res.status(500).json({ error: "Failed to change password" })
+  }
+})
+
+router.put("/me/privacy", requireAuth, async (req, res) => {
+  try {
+    const isPrivate = !!req.body?.isPrivate
+    await sql`UPDATE users SET is_private = ${isPrivate} WHERE id = ${req.user.id}`
+    // Going public auto-accepts pending requests
+    if (!isPrivate) {
+      const pending = await sql`SELECT requester_id FROM follow_requests WHERE target_id = ${req.user.id}`
+      for (const p of pending) {
+        await sql`INSERT INTO follows (follower_id, following_id) VALUES (${p.requester_id}, ${req.user.id}) ON CONFLICT DO NOTHING`
+      }
+      await sql`DELETE FROM follow_requests WHERE target_id = ${req.user.id}`
+    }
+    res.json({ isPrivate })
+  } catch (err) {
+    res.status(500).json({ error: "Failed to update privacy" })
+  }
+})
+
+router.put("/me/account-type", requireAuth, async (req, res) => {
+  try {
+    const type = String(req.body?.accountType || "")
+    if (!["personal", "creator", "business"].includes(type)) {
+      return res.status(400).json({ error: "Invalid account type" })
+    }
+    await sql`UPDATE users SET account_type = ${type} WHERE id = ${req.user.id}`
+    res.json({ accountType: type })
+  } catch (err) {
+    res.status(500).json({ error: "Failed to update account type" })
+  }
+})
+
+router.put("/me/notification-prefs", requireAuth, async (req, res) => {
+  try {
+    const { likes, comments, follows, messages } = req.body || {}
+    const prefs = {
+      likes: likes !== false,
+      comments: comments !== false,
+      follows: follows !== false,
+      messages: messages !== false,
+    }
+    await sql`UPDATE users SET notif_prefs = ${JSON.stringify(prefs)} WHERE id = ${req.user.id}`
+    res.json({ prefs })
+  } catch (err) {
+    res.status(500).json({ error: "Failed to update preferences" })
+  }
+})
+
+// Full data export
+router.get("/me/export", requireAuth, async (req, res) => {
+  try {
+    const [profile, posts, comments, likes, followers, following, saved, messages] = await Promise.all([
+      sql`SELECT id, username, email, full_name, bio, website, avatar_url, is_private, account_type, created_at FROM users WHERE id = ${req.user.id}`,
+      sql`SELECT id, caption, image_url, location, is_archived, created_at FROM posts WHERE user_id = ${req.user.id} ORDER BY created_at`,
+      sql`SELECT id, post_id, content, created_at FROM comments WHERE user_id = ${req.user.id} ORDER BY created_at`,
+      sql`SELECT post_id, created_at FROM likes WHERE user_id = ${req.user.id} ORDER BY created_at`,
+      sql`SELECT u.username, f.created_at FROM follows f JOIN users u ON u.id = f.follower_id WHERE f.following_id = ${req.user.id}`,
+      sql`SELECT u.username, f.created_at FROM follows f JOIN users u ON u.id = f.following_id WHERE f.follower_id = ${req.user.id}`,
+      sql`SELECT post_id, created_at FROM saved_posts WHERE user_id = ${req.user.id}`,
+      sql`SELECT conversation_id, content, created_at FROM messages WHERE sender_id = ${req.user.id} ORDER BY created_at`,
+    ])
+    res.setHeader("Content-Disposition", `attachment; filename="vibegram-data-${req.user.username}.json"`)
+    res.json({
+      exported_at: new Date().toISOString(),
+      profile: profile[0],
+      posts,
+      comments,
+      likes,
+      followers,
+      following,
+      saved_posts: saved,
+      messages_sent: messages,
+    })
+  } catch (err) {
+    console.error("[v0] Export error:", err)
+    res.status(500).json({ error: "Failed to export data" })
+  }
+})
+
+// Deactivate (soft) or permanently delete account
+router.delete("/me", requireAuth, async (req, res) => {
+  try {
+    const { password, permanent } = req.body || {}
+    if (!password) return res.status(400).json({ error: "Password is required" })
+    const rows = await sql`SELECT password_hash FROM users WHERE id = ${req.user.id}`
+    const valid = await bcrypt.compare(password, rows[0].password_hash)
+    if (!valid) return res.status(401).json({ error: "Incorrect password" })
+
+    if (permanent) {
+      await sql`DELETE FROM users WHERE id = ${req.user.id}`
+    } else {
+      await sql`UPDATE users SET is_deactivated = TRUE WHERE id = ${req.user.id}`
+    }
+    res.clearCookie("token", { path: "/" })
+    res.json({ ok: true })
+  } catch (err) {
+    console.error("[v0] Account deletion error:", err)
+    res.status(500).json({ error: "Failed to process request" })
+  }
+})
+
+// ---------- follow requests (private accounts) ----------
+
+router.get("/me/follow-requests", requireAuth, async (req, res) => {
+  try {
+    const requests = await sql`
+      SELECT r.id, r.created_at, u.id AS user_id, u.username, u.full_name, u.avatar_url
+      FROM follow_requests r JOIN users u ON u.id = r.requester_id
+      WHERE r.target_id = ${req.user.id}
+      ORDER BY r.created_at DESC
+    `
+    res.json({ requests })
+  } catch (err) {
+    res.status(500).json({ error: "Failed to load requests" })
+  }
+})
+
+router.post("/me/follow-requests/:id/accept", requireAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id)
+    const rows = await sql`SELECT requester_id FROM follow_requests WHERE id = ${id} AND target_id = ${req.user.id}`
+    if (rows.length === 0) return res.status(404).json({ error: "Request not found" })
+    await sql`INSERT INTO follows (follower_id, following_id) VALUES (${rows[0].requester_id}, ${req.user.id}) ON CONFLICT DO NOTHING`
+    await sql`DELETE FROM follow_requests WHERE id = ${id}`
+    await sql`INSERT INTO notifications (user_id, actor_id, type) VALUES (${rows[0].requester_id}, ${req.user.id}, 'follow_accept')`
+    res.json({ ok: true })
+  } catch (err) {
+    res.status(500).json({ error: "Failed to accept request" })
+  }
+})
+
+router.post("/me/follow-requests/:id/decline", requireAuth, async (req, res) => {
+  try {
+    await sql`DELETE FROM follow_requests WHERE id = ${Number(req.params.id)} AND target_id = ${req.user.id}`
+    res.json({ ok: true })
+  } catch (err) {
+    res.status(500).json({ error: "Failed to decline request" })
+  }
+})
+
+// ---------- close friends ----------
+
+router.get("/me/close-friends", requireAuth, async (req, res) => {
+  try {
+    const users = await sql`
+      SELECT u.id, u.username, u.full_name, u.avatar_url
+      FROM close_friends cf JOIN users u ON u.id = cf.friend_id
+      WHERE cf.user_id = ${req.user.id}
+      ORDER BY u.username
+    `
+    res.json({ users })
+  } catch (err) {
+    res.status(500).json({ error: "Failed to load close friends" })
+  }
+})
+
+// ---------- blocked / muted lists ----------
+
+router.get("/me/blocked", requireAuth, async (req, res) => {
+  try {
+    const users = await sql`
+      SELECT u.id, u.username, u.full_name, u.avatar_url
+      FROM blocks b JOIN users u ON u.id = b.blocked_id
+      WHERE b.blocker_id = ${req.user.id} ORDER BY b.created_at DESC
+    `
+    res.json({ users })
+  } catch (err) {
+    res.status(500).json({ error: "Failed to load blocked users" })
+  }
+})
+
+router.get("/me/muted", requireAuth, async (req, res) => {
+  try {
+    const users = await sql`
+      SELECT u.id, u.username, u.full_name, u.avatar_url
+      FROM mutes m JOIN users u ON u.id = m.muted_id
+      WHERE m.muter_id = ${req.user.id} ORDER BY m.created_at DESC
+    `
+    res.json({ users })
+  } catch (err) {
+    res.status(500).json({ error: "Failed to load muted users" })
+  }
+})
+
+// ---------- public profile ----------
+
 router.get("/:username", requireAuth, async (req, res) => {
   try {
     const username = req.params.username.toLowerCase()
     const rows = await sql`
-      SELECT u.id, u.username, u.full_name, u.bio, u.avatar_url, u.is_admin, u.created_at,
-        (SELECT COUNT(*)::int FROM posts p WHERE p.user_id = u.id) AS post_count,
+      SELECT u.id, u.username, u.full_name, u.bio, u.website, u.avatar_url, u.is_admin, u.is_private, u.account_type, u.created_at,
+        (SELECT COUNT(*)::int FROM posts p WHERE p.user_id = u.id AND p.is_archived = FALSE) AS post_count,
         (SELECT COUNT(*)::int FROM follows f WHERE f.following_id = u.id) AS follower_count,
         (SELECT COUNT(*)::int FROM follows f WHERE f.follower_id = u.id) AS following_count,
-        EXISTS(SELECT 1 FROM follows f WHERE f.follower_id = ${req.user.id} AND f.following_id = u.id) AS followed_by_me
+        EXISTS(SELECT 1 FROM follows f WHERE f.follower_id = ${req.user.id} AND f.following_id = u.id) AS followed_by_me,
+        EXISTS(SELECT 1 FROM follow_requests r WHERE r.requester_id = ${req.user.id} AND r.target_id = u.id) AS requested_by_me,
+        EXISTS(SELECT 1 FROM blocks b WHERE b.blocker_id = ${req.user.id} AND b.blocked_id = u.id) AS blocked_by_me,
+        EXISTS(SELECT 1 FROM mutes m WHERE m.muter_id = ${req.user.id} AND m.muted_id = u.id) AS muted_by_me,
+        EXISTS(SELECT 1 FROM close_friends cf WHERE cf.user_id = ${req.user.id} AND cf.friend_id = u.id) AS close_friend
       FROM users u
-      WHERE u.username = ${username} AND u.is_banned = FALSE
+      WHERE u.username = ${username} AND u.is_banned = FALSE AND u.is_deactivated = FALSE
     `
     if (rows.length === 0) return res.status(404).json({ error: "User not found" })
+    const profile = rows[0]
 
-    const posts = await sql`
-      SELECT p.id, p.caption, p.image_url, p.created_at,
-        (SELECT COUNT(*)::int FROM likes l WHERE l.post_id = p.id) AS like_count,
-        (SELECT COUNT(*)::int FROM comments c WHERE c.post_id = p.id) AS comment_count
-      FROM posts p
-      WHERE p.user_id = ${rows[0].id}
-      ORDER BY p.created_at DESC
-    `
-    res.json({ profile: rows[0], posts })
+    // Blocked by them? Hide entirely.
+    const blockedByThem = await sql`SELECT 1 FROM blocks WHERE blocker_id = ${profile.id} AND blocked_id = ${req.user.id}`
+    if (blockedByThem.length > 0) return res.status(404).json({ error: "User not found" })
+
+    const isOwn = profile.id === req.user.id
+    const canSeePosts = isOwn || !profile.is_private || profile.followed_by_me
+
+    let posts = []
+    let highlights = []
+    if (canSeePosts) {
+      ;[posts, highlights] = await Promise.all([
+        sql`
+          SELECT p.id, p.caption, p.image_url, p.location, p.created_at,
+            (SELECT COUNT(*)::int FROM likes l WHERE l.post_id = p.id) AS like_count,
+            (SELECT COUNT(*)::int FROM comments c WHERE c.post_id = p.id) AS comment_count
+          FROM posts p
+          WHERE p.user_id = ${profile.id} AND p.is_archived = FALSE
+          ORDER BY p.created_at DESC
+        `,
+        sql`
+          SELECT h.id, h.title, h.cover_url,
+            (SELECT COUNT(*)::int FROM highlight_items i WHERE i.highlight_id = h.id) AS item_count
+          FROM highlights h WHERE h.user_id = ${profile.id}
+          ORDER BY h.created_at DESC
+        `,
+      ])
+    }
+    res.json({ profile, posts, highlights, locked: !canSeePosts })
   } catch (err) {
     console.error("[v0] Profile error:", err)
     res.status(500).json({ error: "Failed to load profile" })
   }
 })
 
-// Toggle follow
+// ---------- follow / block / mute / close friend toggles ----------
+
 router.post("/:username/follow", requireAuth, async (req, res) => {
   try {
     const username = req.params.username.toLowerCase()
-    const rows = await sql`SELECT id FROM users WHERE username = ${username}`
+    const rows = await sql`SELECT id, is_private, notif_prefs FROM users WHERE username = ${username} AND is_banned = FALSE`
     if (rows.length === 0) return res.status(404).json({ error: "User not found" })
-    const targetId = rows[0].id
-    if (targetId === req.user.id) return res.status(400).json({ error: "You cannot follow yourself" })
+    const target = rows[0]
+    if (target.id === req.user.id) return res.status(400).json({ error: "You cannot follow yourself" })
 
-    const existing = await sql`SELECT id FROM follows WHERE follower_id = ${req.user.id} AND following_id = ${targetId}`
-    let following
+    const existing = await sql`SELECT id FROM follows WHERE follower_id = ${req.user.id} AND following_id = ${target.id}`
     if (existing.length > 0) {
-      await sql`DELETE FROM follows WHERE follower_id = ${req.user.id} AND following_id = ${targetId}`
-      following = false
-    } else {
-      await sql`INSERT INTO follows (follower_id, following_id) VALUES (${req.user.id}, ${targetId}) ON CONFLICT DO NOTHING`
-      await sql`INSERT INTO notifications (user_id, actor_id, type) VALUES (${targetId}, ${req.user.id}, 'follow')`
-      following = true
+      await sql`DELETE FROM follows WHERE follower_id = ${req.user.id} AND following_id = ${target.id}`
+      const count = await sql`SELECT COUNT(*)::int AS c FROM follows WHERE following_id = ${target.id}`
+      return res.json({ following: false, requested: false, followerCount: count[0].c })
     }
-    const count = await sql`SELECT COUNT(*)::int AS c FROM follows WHERE following_id = ${targetId}`
-    res.json({ following, followerCount: count[0].c })
+
+    // Pending request? Cancel it.
+    const pending = await sql`SELECT id FROM follow_requests WHERE requester_id = ${req.user.id} AND target_id = ${target.id}`
+    if (pending.length > 0) {
+      await sql`DELETE FROM follow_requests WHERE requester_id = ${req.user.id} AND target_id = ${target.id}`
+      const count = await sql`SELECT COUNT(*)::int AS c FROM follows WHERE following_id = ${target.id}`
+      return res.json({ following: false, requested: false, followerCount: count[0].c })
+    }
+
+    if (target.is_private) {
+      await sql`INSERT INTO follow_requests (requester_id, target_id) VALUES (${req.user.id}, ${target.id}) ON CONFLICT DO NOTHING`
+      if (target.notif_prefs?.follows !== false) {
+        await sql`INSERT INTO notifications (user_id, actor_id, type) VALUES (${target.id}, ${req.user.id}, 'follow_request')`
+      }
+      const count = await sql`SELECT COUNT(*)::int AS c FROM follows WHERE following_id = ${target.id}`
+      return res.json({ following: false, requested: true, followerCount: count[0].c })
+    }
+
+    await sql`INSERT INTO follows (follower_id, following_id) VALUES (${req.user.id}, ${target.id}) ON CONFLICT DO NOTHING`
+    if (target.notif_prefs?.follows !== false) {
+      await sql`INSERT INTO notifications (user_id, actor_id, type) VALUES (${target.id}, ${req.user.id}, 'follow')`
+    }
+    const count = await sql`SELECT COUNT(*)::int AS c FROM follows WHERE following_id = ${target.id}`
+    res.json({ following: true, requested: false, followerCount: count[0].c })
   } catch (err) {
     console.error("[v0] Follow error:", err)
     res.status(500).json({ error: "Failed to update follow" })
   }
 })
 
-// Followers / following lists
+router.post("/:username/block", requireAuth, async (req, res) => {
+  try {
+    const username = req.params.username.toLowerCase()
+    const rows = await sql`SELECT id FROM users WHERE username = ${username}`
+    if (rows.length === 0) return res.status(404).json({ error: "User not found" })
+    const targetId = rows[0].id
+    if (targetId === req.user.id) return res.status(400).json({ error: "You cannot block yourself" })
+
+    const existing = await sql`SELECT id FROM blocks WHERE blocker_id = ${req.user.id} AND blocked_id = ${targetId}`
+    let blocked
+    if (existing.length > 0) {
+      await sql`DELETE FROM blocks WHERE blocker_id = ${req.user.id} AND blocked_id = ${targetId}`
+      blocked = false
+    } else {
+      await sql`INSERT INTO blocks (blocker_id, blocked_id) VALUES (${req.user.id}, ${targetId}) ON CONFLICT DO NOTHING`
+      // Blocking removes follow relationships both ways
+      await sql`DELETE FROM follows WHERE (follower_id = ${req.user.id} AND following_id = ${targetId}) OR (follower_id = ${targetId} AND following_id = ${req.user.id})`
+      await sql`DELETE FROM follow_requests WHERE (requester_id = ${req.user.id} AND target_id = ${targetId}) OR (requester_id = ${targetId} AND target_id = ${req.user.id})`
+      blocked = true
+    }
+    res.json({ blocked })
+  } catch (err) {
+    console.error("[v0] Block error:", err)
+    res.status(500).json({ error: "Failed to update block" })
+  }
+})
+
+router.post("/:username/mute", requireAuth, async (req, res) => {
+  try {
+    const username = req.params.username.toLowerCase()
+    const rows = await sql`SELECT id FROM users WHERE username = ${username}`
+    if (rows.length === 0) return res.status(404).json({ error: "User not found" })
+    const targetId = rows[0].id
+    if (targetId === req.user.id) return res.status(400).json({ error: "You cannot mute yourself" })
+
+    const existing = await sql`SELECT id FROM mutes WHERE muter_id = ${req.user.id} AND muted_id = ${targetId}`
+    let muted
+    if (existing.length > 0) {
+      await sql`DELETE FROM mutes WHERE muter_id = ${req.user.id} AND muted_id = ${targetId}`
+      muted = false
+    } else {
+      await sql`INSERT INTO mutes (muter_id, muted_id) VALUES (${req.user.id}, ${targetId}) ON CONFLICT DO NOTHING`
+      muted = true
+    }
+    res.json({ muted })
+  } catch (err) {
+    res.status(500).json({ error: "Failed to update mute" })
+  }
+})
+
+router.post("/:username/close-friend", requireAuth, async (req, res) => {
+  try {
+    const username = req.params.username.toLowerCase()
+    const rows = await sql`SELECT id FROM users WHERE username = ${username}`
+    if (rows.length === 0) return res.status(404).json({ error: "User not found" })
+    const targetId = rows[0].id
+    if (targetId === req.user.id) return res.status(400).json({ error: "Invalid action" })
+
+    const existing = await sql`SELECT id FROM close_friends WHERE user_id = ${req.user.id} AND friend_id = ${targetId}`
+    let closeFriend
+    if (existing.length > 0) {
+      await sql`DELETE FROM close_friends WHERE user_id = ${req.user.id} AND friend_id = ${targetId}`
+      closeFriend = false
+    } else {
+      await sql`INSERT INTO close_friends (user_id, friend_id) VALUES (${req.user.id}, ${targetId}) ON CONFLICT DO NOTHING`
+      closeFriend = true
+    }
+    res.json({ closeFriend })
+  } catch (err) {
+    res.status(500).json({ error: "Failed to update close friends" })
+  }
+})
+
+// ---------- followers / following ----------
+
 router.get("/:username/followers", requireAuth, async (req, res) => {
   try {
     const username = req.params.username.toLowerCase()
     const users = await sql`
-      SELECT u.id, u.username, u.full_name, u.avatar_url
+      SELECT u.id, u.username, u.full_name, u.avatar_url,
+        EXISTS(SELECT 1 FROM follows f2 WHERE f2.follower_id = ${req.user.id} AND f2.following_id = u.id) AS followed_by_me
       FROM follows f
       JOIN users target ON target.username = ${username}
       JOIN users u ON u.id = f.follower_id
-      WHERE f.following_id = target.id
+      WHERE f.following_id = target.id AND u.is_banned = FALSE
       ORDER BY f.created_at DESC LIMIT 100
     `
     res.json({ users })
@@ -173,11 +522,12 @@ router.get("/:username/following", requireAuth, async (req, res) => {
   try {
     const username = req.params.username.toLowerCase()
     const users = await sql`
-      SELECT u.id, u.username, u.full_name, u.avatar_url
+      SELECT u.id, u.username, u.full_name, u.avatar_url,
+        EXISTS(SELECT 1 FROM follows f2 WHERE f2.follower_id = ${req.user.id} AND f2.following_id = u.id) AS followed_by_me
       FROM follows f
       JOIN users source ON source.username = ${username}
       JOIN users u ON u.id = f.following_id
-      WHERE f.follower_id = source.id
+      WHERE f.follower_id = source.id AND u.is_banned = FALSE
       ORDER BY f.created_at DESC LIMIT 100
     `
     res.json({ users })

@@ -58,7 +58,7 @@ router.post("/login", async (req, res) => {
     }
 
     const rows = await sql`
-      SELECT id, username, email, password_hash, full_name, bio, avatar_url, is_admin, is_banned
+      SELECT id, username, email, password_hash, full_name, bio, avatar_url, is_admin, is_banned, is_deactivated
       FROM users
       WHERE username = ${identifier.toLowerCase()} OR email = ${identifier.toLowerCase()}
     `
@@ -69,6 +69,12 @@ router.post("/login", async (req, res) => {
 
     const valid = await bcrypt.compare(password, user.password_hash)
     if (!valid) return res.status(401).json({ error: "Invalid credentials" })
+
+    // Logging in reactivates a deactivated account
+    if (user.is_deactivated) {
+      await sql`UPDATE users SET is_deactivated = FALSE WHERE id = ${user.id}`
+    }
+    delete user.is_deactivated
 
     delete user.password_hash
     res.cookie("token", signToken(user), COOKIE_OPTS)
