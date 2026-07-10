@@ -64,14 +64,28 @@ router.get("/user/:username", requireAuth, async (req, res) => {
 // Create story
 router.post("/", requireAuth, async (req, res) => {
   try {
-    const { imageUrl, textOverlay, bgColor, closeFriendsOnly } = req.body || {}
-    if (!imageUrl?.trim() && !textOverlay?.trim()) {
+    const { imageUrl, mediaUrl, textOverlay, bgColor, closeFriendsOnly, audience, overlays } = req.body || {}
+    const media = (mediaUrl || imageUrl || "").trim()
+    if (!media && !textOverlay?.trim()) {
       return res.status(400).json({ error: "Story needs an image or text" })
     }
+    if (media.length > 2_000_000) return res.status(400).json({ error: "Image is too large" })
     if (textOverlay && textOverlay.length > 500) return res.status(400).json({ error: "Text is too long" })
+
+    // Validate overlays metadata (array of plain objects, bounded size)
+    let overlaysJson = "[]"
+    if (overlays !== undefined) {
+      if (!Array.isArray(overlays) || overlays.length > 50) {
+        return res.status(400).json({ error: "Invalid overlays" })
+      }
+      overlaysJson = JSON.stringify(overlays)
+      if (overlaysJson.length > 100_000) return res.status(400).json({ error: "Overlays too large" })
+    }
+
+    const cf = audience === "closeFriends" || !!closeFriendsOnly
     const rows = await sql`
-      INSERT INTO stories (user_id, image_url, text_overlay, bg_color, close_friends_only)
-      VALUES (${req.user.id}, ${imageUrl?.trim() || ""}, ${textOverlay?.trim() || ""}, ${(bgColor || "").slice(0, 30)}, ${!!closeFriendsOnly})
+      INSERT INTO stories (user_id, image_url, text_overlay, bg_color, close_friends_only, overlays)
+      VALUES (${req.user.id}, ${media}, ${textOverlay?.trim() || ""}, ${(bgColor || "").slice(0, 30)}, ${cf}, ${overlaysJson}::jsonb)
       RETURNING id
     `
     res.json({ ok: true, id: rows[0].id })
