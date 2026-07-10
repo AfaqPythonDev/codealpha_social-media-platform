@@ -199,14 +199,26 @@
       for (const m of muts) {
         for (const node of m.addedNodes) {
           if (node.nodeType !== 1) continue
-          if (node.matches?.(".modal-backdrop")) {
+          if (node.matches?.(".modal-backdrop") && !node.dataset.animIn) {
+            node.dataset.animIn = "1"
             const box = node.querySelector(".modal") || node.firstElementChild
-            gsap.from(node, { autoAlpha: 0, duration: 0.25, ease: "power2.out" })
-            if (box) gsap.from(box, { y: 26, scale: 0.95, autoAlpha: 0, duration: 0.4, ease: "back.out(1.4)" })
+            gsap.fromTo(
+              node,
+              { autoAlpha: 0 },
+              { autoAlpha: 1, duration: 0.25, ease: "power2.out", clearProps: "opacity,visibility" }
+            )
+            if (box) {
+              gsap.fromTo(
+                box,
+                { y: 26, scale: 0.95, autoAlpha: 0 },
+                { y: 0, scale: 1, autoAlpha: 1, duration: 0.4, ease: "back.out(1.4)", clearProps: "all" }
+              )
+            }
           }
-          if (node.matches?.(".sc-sheet")) {
+          if (node.matches?.(".sc-sheet") && !node.dataset.animIn) {
+            node.dataset.animIn = "1"
             const inner = node.querySelector(".sc-sheet-inner")
-            if (inner) gsap.from(inner, { y: 80, duration: 0.45, ease: "power4.out" })
+            if (inner) gsap.fromTo(inner, { y: 80 }, { y: 0, duration: 0.45, ease: "power4.out", clearProps: "transform" })
           }
         }
       }
