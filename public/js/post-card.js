@@ -16,6 +16,27 @@ function richCaption(text) {
     .replace(/@([a-zA-Z0-9_.]{3,30})/g, '<a class="username" href="/profile/$1">@$1</a>')
 }
 
+/* Media block: single image/video or multi-image carousel */
+function postMediaHtml(post) {
+  const media = post.images?.length ? post.images : post.image_url ? [post.image_url] : []
+  if (media.length === 0) return ""
+  const alt = post.alt_text || `Post by ${post.username}`
+  const slide = (url, i) =>
+    url.startsWith("data:video")
+      ? `<video src="${escapeHtml(url)}" controls muted playsinline class="carousel-slide ${i === 0 ? "active" : ""}" data-slide="${i}"></video>`
+      : `<img src="${escapeHtml(url)}" alt="${escapeHtml(alt)}" loading="lazy" class="carousel-slide ${i === 0 ? "active" : ""}" data-slide="${i}" onerror="this.closest('.post-image-wrap').style.display='none'" />`
+  return `
+    <div class="post-image-wrap ${media.length > 1 ? "is-carousel" : ""}">
+      ${media.map(slide).join("")}
+      ${media.length > 1 ? `
+        <button class="carousel-arrow prev hidden" aria-label="Previous">&#8249;</button>
+        <button class="carousel-arrow next" aria-label="Next">&#8250;</button>
+        <span class="carousel-count">1/${media.length}</span>
+        <div class="carousel-dots">${media.map((_, i) => `<span class="${i === 0 ? "active" : ""}"></span>`).join("")}</div>` : ""}
+      <div class="heart-burst hidden">${HEART_FILLED}</div>
+    </div>`
+}
+
 function postCardHtml(post) {
   const isOwner = post.user_id === currentUser.id
   return `
@@ -29,12 +50,7 @@ function postCardHtml(post) {
       </div>
       <button class="btn btn-ghost btn-sm post-menu-btn" aria-label="Post options">${DOTS_ICON}</button>
     </div>
-    ${post.image_url ? `
-    <div class="post-image-wrap">
-      <img src="${escapeHtml(post.image_url)}" alt="Post by ${escapeHtml(post.username)}" loading="lazy"
-        onerror="this.parentElement.style.display='none'" />
-      <div class="heart-burst hidden">${HEART_FILLED}</div>
-    </div>` : ""}
+    ${postMediaHtml(post)}
     <div class="post-actions">
       <button class="action-btn like-btn ${post.liked_by_me ? "liked" : ""}" aria-label="${post.liked_by_me ? "Unlike" : "Like"}">
         ${post.liked_by_me ? HEART_FILLED : HEART_OUTLINE}
@@ -46,7 +62,7 @@ function postCardHtml(post) {
       </button>
     </div>
     <div class="post-body">
-      <div class="like-count">${post.like_count} ${post.like_count === 1 ? "like" : "likes"}</div>
+      <div class="like-count" data-hidden="${post.hide_likes && post.user_id !== currentUser.id ? "1" : ""}">${post.hide_likes && post.user_id !== currentUser.id ? "Likes hidden by author" : `${post.like_count} ${post.like_count === 1 ? "like" : "likes"}`}</div>
       ${post.caption ? `<p class="post-caption"><a class="username" href="/profile/${escapeHtml(post.username)}">${escapeHtml(post.username)}</a>${richCaption(post.caption)}</p>` : ""}
       ${post.tagged_users?.length ? `<div class="tagged-row">with ${post.tagged_users.map((u) => `<a class="username" href="/profile/${escapeHtml(u)}">@${escapeHtml(u)}</a>`).join(" ")}</div>` : ""}
       ${post.comments_enabled === false ? '<div class="comments-off-note">Comments are turned off</div>' : post.comment_count > 0 ? `<button class="view-comments comment-toggle-btn">View all ${post.comment_count} comments</button>` : ""}
@@ -70,6 +86,27 @@ function wirePostCard(el, { onRemoved } = {}) {
   // Record view for insights
   api(`/api/posts/${postId}/view`, { method: "POST" }).catch(() => {})
 
+  // Carousel navigation
+  const carousel = el.querySelector(".post-image-wrap.is-carousel")
+  if (carousel) {
+    const slides = carousel.querySelectorAll(".carousel-slide")
+    const dots = carousel.querySelectorAll(".carousel-dots span")
+    const prevBtn = carousel.querySelector(".carousel-arrow.prev")
+    const nextBtn = carousel.querySelector(".carousel-arrow.next")
+    const countEl = carousel.querySelector(".carousel-count")
+    let idx = 0
+    function goTo(i) {
+      idx = Math.max(0, Math.min(slides.length - 1, i))
+      slides.forEach((s, si) => s.classList.toggle("active", si === idx))
+      dots.forEach((d, di) => d.classList.toggle("active", di === idx))
+      prevBtn.classList.toggle("hidden", idx === 0)
+      nextBtn.classList.toggle("hidden", idx === slides.length - 1)
+      countEl.textContent = `${idx + 1}/${slides.length}`
+    }
+    prevBtn.addEventListener("click", (e) => { e.stopPropagation(); goTo(idx - 1) })
+    nextBtn.addEventListener("click", (e) => { e.stopPropagation(); goTo(idx + 1) })
+  }
+
   async function toggleLike(forceLike = false) {
     const isLiked = likeBtn.classList.contains("liked")
     if (forceLike && isLiked) return
@@ -78,7 +115,9 @@ function wirePostCard(el, { onRemoved } = {}) {
       likeBtn.classList.toggle("liked", data.liked)
       likeBtn.innerHTML = data.liked ? HEART_FILLED : HEART_OUTLINE
       likeBtn.setAttribute("aria-label", data.liked ? "Unlike" : "Like")
-      likeCount.textContent = `${data.likeCount} ${data.likeCount === 1 ? "like" : "likes"}`
+      if (likeCount.dataset.hidden !== "1") {
+        likeCount.textContent = `${data.likeCount} ${data.likeCount === 1 ? "like" : "likes"}`
+      }
     } catch (err) {
       toast(err.message, true)
     }

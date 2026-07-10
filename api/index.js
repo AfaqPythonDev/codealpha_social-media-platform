@@ -17,7 +17,7 @@ const publicDir = path.join(__dirname, "..", "public")
 
 const app = express()
 
-app.use(express.json({ limit: "1mb" }))
+app.use(express.json({ limit: "30mb" }))
 app.use(cookieParser())
 
 // API routes

@@ -233,73 +233,18 @@ function closeModal() {
 }
 
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") closeModal()
+  if (e.key !== "Escape") return
+  // Create-post wizard handles its own discard confirmation
+  if (document.querySelector(".cp-modal")) {
+    if (typeof cpHasContent === "function" && cpHasContent()) {
+      if (typeof cpConfirmDiscard === "function") cpConfirmDiscard()
+    } else if (typeof cpDestroy === "function") cpDestroy()
+    return
+  }
+  closeModal()
 })
 
-/* Create post modal */
-function openCreateModal() {
-  const modal = openModal(
-    "Create new post",
-    `
-    <div class="field">
-      <label for="cp-image">Image URL (optional)</label>
-      <input type="url" class="input" id="cp-image" placeholder="https://example.com/photo.jpg" />
-      <div class="image-preview" id="cp-preview"><img alt="Preview" /></div>
-    </div>
-    <div class="field">
-      <label for="cp-caption">Caption</label>
-      <textarea class="input" id="cp-caption" placeholder="Write a caption... Use #hashtags and @mentions" maxlength="2200"></textarea>
-    </div>
-    <div class="field">
-      <label for="cp-location">Location (optional)</label>
-      <input type="text" class="input" id="cp-location" placeholder="Add location" maxlength="120" />
-    </div>
-    <div class="field">
-      <label for="cp-tags">Tag people (optional, comma-separated usernames)</label>
-      <input type="text" class="input" id="cp-tags" placeholder="e.g. alice, bob" />
-    </div>
-    <label class="check-row"><input type="checkbox" id="cp-comments" checked /> Allow comments</label>
-    <button class="btn btn-primary btn-full" id="cp-submit">Share</button>`
-  )
-
-  const imageInput = modal.querySelector("#cp-image")
-  const preview = modal.querySelector("#cp-preview")
-  imageInput.addEventListener("input", () => {
-    const url = imageInput.value.trim()
-    if (url) {
-      preview.querySelector("img").src = url
-      preview.classList.add("show")
-    } else {
-      preview.classList.remove("show")
-    }
-  })
-
-  modal.querySelector("#cp-submit").addEventListener("click", async () => {
-    const btn = modal.querySelector("#cp-submit")
-    btn.disabled = true
-    btn.textContent = "Sharing..."
-    try {
-      await api("/api/posts", {
-        method: "POST",
-        body: JSON.stringify({
-          caption: modal.querySelector("#cp-caption").value,
-          imageUrl: imageInput.value,
-          location: modal.querySelector("#cp-location").value,
-          taggedUsers: modal.querySelector("#cp-tags").value.split(",").map((s) => s.trim()).filter(Boolean),
-          commentsEnabled: modal.querySelector("#cp-comments").checked,
-        }),
-      })
-      closeModal()
-      toast("Post shared!")
-      if (typeof loadFeed === "function") loadFeed()
-      else window.location.reload()
-    } catch (err) {
-      toast(err.message, true)
-      btn.disabled = false
-      btn.textContent = "Share"
-    }
-  })
-}
+/* Create post modal — implemented in create-post.js (multi-step wizard) */
 
 /* Notifications modal */
 async function openNotificationsModal() {

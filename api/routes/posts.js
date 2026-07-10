@@ -38,8 +38,9 @@ async function syncTaggedUsers(postId, usernames, actorId) {
 // and (author public OR viewer follows author OR own post).
 const VISIBLE_SELECT = `
   SELECT
-    p.id, p.caption, p.image_url, p.location, p.created_at, p.updated_at, p.comments_enabled, p.is_archived,
+    p.id, p.caption, p.image_url, p.location, p.created_at, p.updated_at, p.comments_enabled, p.is_archived, p.hide_likes, p.alt_text,
     u.id AS user_id, u.username, u.full_name, u.avatar_url, u.is_private,
+    COALESCE((SELECT ARRAY_AGG(pi.image_url ORDER BY pi.position) FROM post_images pi WHERE pi.post_id = p.id), '{}') AS images,
     (SELECT COUNT(*)::int FROM likes l WHERE l.post_id = p.id) AS like_count,
     (SELECT COUNT(*)::int FROM comments c WHERE c.post_id = p.id) AS comment_count,
     EXISTS(SELECT 1 FROM likes l WHERE l.post_id = p.id AND l.user_id = $1) AS liked_by_me,
@@ -61,6 +62,22 @@ function visiblePosts(userId, extraWhere = "", extraParams = [], orderLimit = "O
 }
 
 // ---------- feed / discovery ----------
+
+// Hashtag autosuggest for the create-post caption field
+router.get("/hashtags/suggest", requireAuth, async (req, res) => {
+  try {
+    const q = String(req.query.q || "").toLowerCase().replace(/[^\p{L}\p{N}_]/gu, "").slice(0, 79)
+    if (!q) return res.json({ tags: [] })
+    const rows = await sql`
+      SELECT tag, COUNT(*)::int AS count FROM post_hashtags
+      WHERE tag LIKE ${q + "%"}
+      GROUP BY tag ORDER BY count DESC LIMIT 8
+    `
+    res.json({ tags: rows })
+  } catch (err) {
+    res.status(500).json({ error: "Failed to suggest hashtags" })
+  }
+})
 
 // Home feed: own posts + followed users + public posts, excluding muted
 router.get("/", requireAuth, async (req, res) => {
@@ -119,8 +136,9 @@ router.get("/saved", requireAuth, async (req, res) => {
 router.get("/archived", requireAuth, async (req, res) => {
   try {
     const posts = await sql`
-      SELECT p.id, p.caption, p.image_url, p.location, p.created_at, p.comments_enabled, p.is_archived,
+      SELECT p.id, p.caption, p.image_url, p.location, p.created_at, p.comments_enabled, p.is_archived, p.hide_likes, p.alt_text,
         u.id AS user_id, u.username, u.full_name, u.avatar_url,
+        COALESCE((SELECT ARRAY_AGG(pi.image_url ORDER BY pi.position) FROM post_images pi WHERE pi.post_id = p.id), '{}') AS images,
         (SELECT COUNT(*)::int FROM likes l WHERE l.post_id = p.id) AS like_count,
         (SELECT COUNT(*)::int FROM comments c WHERE c.post_id = p.id) AS comment_count,
         EXISTS(SELECT 1 FROM likes l WHERE l.post_id = p.id AND l.user_id = ${req.user.id}) AS liked_by_me,
@@ -155,21 +173,52 @@ router.get("/:id(\\d+)", requireAuth, async (req, res) => {
 
 // ---------- CRUD ----------
 
+const MAX_MEDIA_CHARS = 4_000_000 // ~3MB binary per processed image/video (base64 data URL)
+
 router.post("/", requireAuth, async (req, res) => {
   try {
-    const { caption, imageUrl, location, taggedUsers, commentsEnabled } = req.body || {}
-    if (!caption?.trim() && !imageUrl?.trim()) {
-      return res.status(400).json({ error: "Post needs a caption or an image" })
+    const { caption, imageUrl, images, location, taggedUsers, commentsEnabled, hideLikes, altText } = req.body || {}
+
+    // Normalize media: `images` is an array of data-URL strings (new wizard),
+    // `imageUrl` is a single external URL (legacy / API clients).
+    let media = []
+    if (Array.isArray(images) && images.length > 0) {
+      if (images.length > 10) return res.status(400).json({ error: "Maximum 10 photos per post" })
+      for (const item of images) {
+        const url = typeof item === "string" ? item : item?.dataUrl
+        if (typeof url !== "string" || url.length === 0) continue
+        if (!/^(data:(image\/(jpeg|png|webp)|video\/(mp4|quicktime));base64,|https?:\/\/)/.test(url)) {
+          return res.status(400).json({ error: "Unsupported media format" })
+        }
+        if (url.length > MAX_MEDIA_CHARS) {
+          return res.status(400).json({ error: "A file is too large after processing. Try a smaller file." })
+        }
+        media.push(url)
+      }
+      media = media.slice(0, 10)
+    } else if (imageUrl?.trim()) {
+      media = [imageUrl.trim()]
+    }
+
+    if (!caption?.trim() && media.length === 0) {
+      return res.status(400).json({ error: "Post needs a caption or media" })
     }
     if (caption && caption.length > 2200) {
       return res.status(400).json({ error: "Caption is too long (max 2200 chars)" })
     }
+
     const rows = await sql`
-      INSERT INTO posts (user_id, caption, image_url, location, comments_enabled)
-      VALUES (${req.user.id}, ${caption?.trim() || ""}, ${imageUrl?.trim() || ""}, ${(location || "").slice(0, 120)}, ${commentsEnabled !== false})
+      INSERT INTO posts (user_id, caption, image_url, location, comments_enabled, hide_likes, alt_text)
+      VALUES (
+        ${req.user.id}, ${caption?.trim() || ""}, ${media[0] || ""}, ${(location || "").slice(0, 120)},
+        ${commentsEnabled !== false}, ${hideLikes === true}, ${(altText || "").slice(0, 500)}
+      )
       RETURNING id
     `
     const postId = rows[0].id
+    for (let i = 0; i < media.length; i++) {
+      await sql`INSERT INTO post_images (post_id, image_url, position) VALUES (${postId}, ${media[i]}, ${i})`
+    }
     await syncHashtags(postId, caption || "")
     await syncTaggedUsers(postId, taggedUsers, req.user.id)
     res.json({ ok: true, id: postId })
