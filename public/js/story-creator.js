@@ -403,11 +403,11 @@ function openStoryCreator(onPublished) {
     }
 
     /* ---------- Draw tool ---------- */
-    const dctx = drawCanvas.getContext("2d")
     let drawMode = false
     let pen = { style: "pen", color: "#ffffff", size: 6 }
 
     function redrawStrokes() {
+      const dctx = drawCanvas.getContext("2d")
       const W = drawCanvas.width
       const H = drawCanvas.height
       dctx.clearRect(0, 0, W, H)
@@ -469,7 +469,7 @@ function openStoryCreator(onPublished) {
       const r = drawCanvas.getBoundingClientRect()
       activeStroke.points.push({ x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height })
       redrawStrokes()
-      scPaintStroke(dctx, activeStroke, drawCanvas.width, drawCanvas.height)
+      scPaintStroke(drawCanvas.getContext("2d"), activeStroke, drawCanvas.width, drawCanvas.height)
     })
     const endStroke = () => {
       if (activeStroke && activeStroke.points.length > 1) strokes.push(activeStroke)
