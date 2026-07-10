@@ -845,6 +845,22 @@ textarea.input { resize: vertical; min-height: 80px; }
 .avatar-ring.has-story .avatar { border: 2px solid var(--surface); }
 
 /* ---------- story viewer ---------- */
+.story-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  background: rgba(0, 0, 0, 0.92);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  animation: fadeIn 0.2s ease;
+}
+.story-viewer .story-frame {
+  width: 100%;
+  max-width: 420px;
+}
+.story-ring-seen { background: var(--border); }
 .story-frame {
   position: relative;
   border-radius: 14px;
@@ -913,11 +929,26 @@ textarea.input { resize: vertical; min-height: 80px; }
 .story-nav-left { left: 0; }
 .story-nav-right { right: 0; }
 .story-bottom {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px 2px 0;
+  padding: 12px 14px;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.55));
+  z-index: 3;
 }
+.story-bottom .story-views { color: #fff; }
+.story-bottom .comment-input {
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 999px;
+  padding: 9px 16px;
+  color: #fff;
+}
+.story-bottom .comment-input::placeholder { color: rgba(255, 255, 255, 0.7); }
 .story-reply-form { display: flex; gap: 8px; flex: 1; }
 .story-views { font-size: 13px; color: var(--muted); font-weight: 600; }
 .story-delete { color: var(--danger); }
