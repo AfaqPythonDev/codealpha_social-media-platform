@@ -387,54 +387,11 @@ async function openUserListModal(title, url) {
   }
 }
 
-/* ---------- edit profile ---------- */
+/* ---------- edit profile ----------
+   The full edit-profile form lives on the Settings page (/settings#profile). */
 
-function openEditProfileModal(profile) {
-  const modal = openModal(
-    "Edit profile",
-    `
-    <div class="field">
-      <label for="ep-name">Full name</label>
-      <input class="input" id="ep-name" type="text" maxlength="100" value="${escapeHtml(profile.full_name || "")}" />
-    </div>
-    <div class="field">
-      <label for="ep-avatar">Avatar image URL</label>
-      <input class="input" id="ep-avatar" type="url" placeholder="https://example.com/me.jpg" value="${escapeHtml(profile.avatar_url || "")}" />
-    </div>
-    <div class="field">
-      <label for="ep-website">Website</label>
-      <input class="input" id="ep-website" type="url" placeholder="https://example.com" value="${escapeHtml(profile.website || "")}" />
-    </div>
-    <div class="field">
-      <label for="ep-bio">Bio (max 300 chars)</label>
-      <textarea class="input" id="ep-bio" maxlength="300">${escapeHtml(profile.bio || "")}</textarea>
-    </div>
-    <button class="btn btn-primary btn-full" id="ep-save">Save changes</button>`,
-  )
-
-  modal.querySelector("#ep-save").addEventListener("click", async () => {
-    const btn = modal.querySelector("#ep-save")
-    btn.disabled = true
-    btn.textContent = "Saving..."
-    try {
-      await api("/api/users/me", {
-        method: "PUT",
-        body: JSON.stringify({
-          fullName: modal.querySelector("#ep-name").value.trim(),
-          avatarUrl: modal.querySelector("#ep-avatar").value.trim(),
-          website: modal.querySelector("#ep-website").value.trim(),
-          bio: modal.querySelector("#ep-bio").value,
-        }),
-      })
-      closeModal()
-      toast("Profile updated!")
-      loadProfile()
-    } catch (err) {
-      toast(err.message, true)
-      btn.disabled = false
-      btn.textContent = "Save changes"
-    }
-  })
+function openEditProfileModal() {
+  window.location.href = "/settings#profile"
 }
 
 /* Init */

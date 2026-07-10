@@ -15,6 +15,7 @@ router.get("/suggestions", requireAuth, async (req, res) => {
       FROM users u
       WHERE u.id <> ${req.user.id}
         AND u.is_banned = FALSE AND u.is_deactivated = FALSE
+        AND COALESCE(u.show_suggestions, TRUE) = TRUE
         AND NOT EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = ${req.user.id} AND f.following_id = u.id)
         AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = ${req.user.id} AND b.blocked_id = u.id) OR (b.blocker_id = u.id AND b.blocked_id = ${req.user.id}))
       ORDER BY follower_count DESC, u.created_at DESC
@@ -90,32 +91,126 @@ router.get("/notifications/unread-count", requireAuth, async (req, res) => {
 
 // ---------- own account: profile / security / privacy / prefs ----------
 
+// Live username availability check (used by the edit-profile form as the user types)
+router.get("/username-available", requireAuth, async (req, res) => {
+  try {
+    const u = String(req.query.u || "").trim().toLowerCase()
+    if (!/^[a-zA-Z0-9_.]{3,30}$/.test(u)) {
+      return res.json({ available: false, reason: "Username must be 3-30 chars (letters, numbers, _ and .)" })
+    }
+    if (u === req.user.username) return res.json({ available: true, own: true })
+    const taken = await sql`SELECT id FROM users WHERE username = ${u} AND id <> ${req.user.id}`
+    res.json({ available: taken.length === 0, reason: taken.length > 0 ? "Username not available" : undefined })
+  } catch {
+    res.status(500).json({ error: "Check failed" })
+  }
+})
+
 router.put("/me", requireAuth, async (req, res) => {
   try {
-    const { fullName, bio, avatarUrl, website, username } = req.body || {}
-    if (bio && bio.length > 300) return res.status(400).json({ error: "Bio is too long (max 300 chars)" })
-    if (fullName && fullName.length > 100) return res.status(400).json({ error: "Name is too long" })
-    if (website && website.length > 255) return res.status(400).json({ error: "Website is too long" })
+    const { fullName, bio, avatarUrl, website, username, email, gender, phone, showSuggestions } = req.body || {}
+    const errors = {}
 
-    let newUsername = req.user.username
-    if (username && username.toLowerCase() !== req.user.username) {
-      if (!/^[a-zA-Z0-9_.]{3,30}$/.test(username)) {
-        return res.status(400).json({ error: "Username must be 3-30 chars (letters, numbers, _ and .)" })
+    // ---- Name (required, max 50, letters/spaces/basic punctuation) ----
+    let newName = req.user.full_name
+    if (fullName !== undefined) {
+      const n = String(fullName).trim()
+      if (!n) errors.name = "Name is required"
+      else if (n.length > 50) errors.name = "Name is too long (max 50 characters)"
+      else if (!/^[\p{L}\p{M}0-9 .,'’\-]+$/u.test(n)) errors.name = "Name contains invalid characters"
+      else newName = n
+    }
+
+    // ---- Bio (optional, max 150) ----
+    let newBio = req.user.bio
+    if (bio !== undefined) {
+      if (String(bio).length > 150) errors.bio = "Bio must be 150 characters or less"
+      else newBio = String(bio)
+    }
+
+    // ---- Website (optional, must be valid URL; auto-prepend https://) ----
+    let newWebsite = req.user.website
+    if (website !== undefined) {
+      let w = String(website).trim()
+      if (w && !/^https?:\/\//i.test(w)) w = "https://" + w
+      if (w) {
+        try {
+          const parsed = new URL(w)
+          if (!parsed.hostname.includes(".")) throw new Error("bad host")
+          if (w.length > 255) throw new Error("too long")
+        } catch {
+          errors.website = "Enter a valid website URL"
+        }
       }
-      const taken = await sql`SELECT id FROM users WHERE username = ${username.toLowerCase()} AND id <> ${req.user.id}`
-      if (taken.length > 0) return res.status(409).json({ error: "Username already taken" })
-      newUsername = username.toLowerCase()
+      if (!errors.website) newWebsite = w
+    }
+
+    // ---- Gender (optional, fixed options) ----
+    let newGender = req.user.gender
+    if (gender !== undefined) {
+      const allowed = ["", "male", "female", "custom", "prefer_not_to_say"]
+      if (!allowed.includes(String(gender))) errors.gender = "Invalid gender option"
+      else newGender = String(gender)
+    }
+
+    // ---- Phone (optional, digits with optional country code) ----
+    let newPhone = req.user.phone
+    if (phone !== undefined) {
+      const p = String(phone).trim()
+      if (p && !/^\+?[0-9][0-9 \-()]{5,24}$/.test(p)) errors.phone = "Enter a valid phone number"
+      else if (p) {
+        const taken = await sql`SELECT id FROM users WHERE phone = ${p} AND phone <> '' AND id <> ${req.user.id}`
+        if (taken.length > 0) errors.phone = "This phone number is already in use"
+        else newPhone = p
+      } else newPhone = ""
+    }
+
+    // ---- Username (unique, 3-30, alphanumeric + _ .) ----
+    let newUsername = req.user.username
+    if (username !== undefined && username.toLowerCase() !== req.user.username) {
+      if (!/^[a-zA-Z0-9_.]{3,30}$/.test(username)) {
+        errors.username = "Username must be 3-30 chars (letters, numbers, _ and .)"
+      } else {
+        const taken = await sql`SELECT id FROM users WHERE username = ${username.toLowerCase()} AND id <> ${req.user.id}`
+        if (taken.length > 0) errors.username = "Username not available"
+        else newUsername = username.toLowerCase()
+      }
+    }
+
+    // ---- Email (valid format, unique) ----
+    let newEmail = req.user.email
+    if (email !== undefined && email.toLowerCase() !== req.user.email) {
+      const e = String(email).trim().toLowerCase()
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e)) errors.email = "Enter a valid email address"
+      else {
+        const taken = await sql`SELECT id FROM users WHERE email = ${e} AND id <> ${req.user.id}`
+        if (taken.length > 0) errors.email = "This email is already in use"
+        else newEmail = e
+      }
+    }
+
+    // ---- Show account suggestions toggle ----
+    let newShowSug = req.user.show_suggestions
+    if (showSuggestions !== undefined) newShowSug = showSuggestions === true
+
+    if (Object.keys(errors).length > 0) {
+      return res.status(400).json({ error: Object.values(errors)[0], fieldErrors: errors })
     }
 
     const rows = await sql`
       UPDATE users SET
         username = ${newUsername},
-        full_name = ${fullName ?? req.user.full_name},
-        bio = ${bio ?? req.user.bio},
-        avatar_url = ${avatarUrl ?? req.user.avatar_url},
-        website = ${website ?? req.user.website}
+        full_name = ${newName},
+        bio = ${newBio},
+        avatar_url = ${avatarUrl !== undefined ? avatarUrl : req.user.avatar_url},
+        website = ${newWebsite},
+        email = ${newEmail},
+        gender = ${newGender},
+        phone = ${newPhone},
+        show_suggestions = ${newShowSug}
       WHERE id = ${req.user.id}
-      RETURNING id, username, email, full_name, bio, avatar_url, website, is_admin, is_private, account_type, notif_prefs
+      RETURNING id, username, email, full_name, bio, avatar_url, website, is_admin, is_private,
+        account_type, notif_prefs, gender, phone, show_suggestions
     `
     res.json({ user: rows[0] })
   } catch (err) {

@@ -10,6 +10,7 @@ async function api(path, options = {}) {
   if (!res.ok) {
     const err = new Error(data.error || "Request failed")
     err.status = res.status
+    if (data.fieldErrors) err.fieldErrors = data.fieldErrors
     throw err
   }
   return data

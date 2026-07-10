@@ -1741,6 +1741,67 @@ textarea.input { resize: vertical; min-height: 80px; }
 .cp-section { padding-bottom: 10px; }
 .cp-hint { font-size: 11px; color: var(--muted); margin-top: 6px; }
 
+/* ============ Edit profile form ============ */
+.ep-photo-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding-bottom: 6px;
+}
+.ep-change-photo {
+  background: none;
+  border: none;
+  color: var(--accent);
+  font-weight: 700;
+  font-size: 13px;
+  cursor: pointer;
+  padding: 4px 0 0;
+}
+.ep-change-photo:hover { text-decoration: underline; }
+.ep-bio-wrap { position: relative; }
+.ep-bio-count {
+  position: absolute;
+  bottom: 8px;
+  right: 10px;
+  font-size: 11px;
+  color: var(--muted);
+  pointer-events: none;
+  background: var(--surface);
+  padding: 0 3px;
+  border-radius: 3px;
+}
+.ep-username-wrap { position: relative; }
+.ep-avail {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-weight: 800;
+  font-size: 15px;
+}
+.ep-avail.ok { color: var(--success); }
+.ep-avail.bad { color: var(--danger); }
+.ep-phone-row { display: flex; gap: 8px; }
+.ep-phone-row .ep-code { width: 120px; flex-shrink: 0; }
+.ep-phone-row input { flex: 1; }
+.field-error {
+  color: var(--danger);
+  font-size: 12px;
+  margin-top: 5px;
+  font-weight: 600;
+}
+.btn-spinner {
+  display: inline-block;
+  width: 13px;
+  height: 13px;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+  vertical-align: -2px;
+  margin-right: 4px;
+}
+
 /* ============ Post carousel (feed) ============ */
 .post-image-wrap.is-carousel .carousel-slide { display: none; }
 .post-image-wrap.is-carousel .carousel-slide.active { display: block; }
