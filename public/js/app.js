@@ -203,6 +203,10 @@ function closeModal() {
   document.getElementById("modal-backdrop")?.remove()
 }
 
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeModal()
+})
+
 /* Create post modal */
 function openCreateModal() {
   const modal = openModal(
