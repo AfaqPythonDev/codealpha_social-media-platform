@@ -111,15 +111,43 @@ router.get("/explore", requireAuth, async (req, res) => {
   }
 })
 
-// Hashtag feed
+// Hashtag feed (?sort=top|recent, default top)
 router.get("/hashtag/:tag", requireAuth, async (req, res) => {
   try {
-    const tag = req.params.tag.toLowerCase()
-    const posts = await visiblePosts(req.user.id, `AND EXISTS (SELECT 1 FROM post_hashtags h WHERE h.post_id = p.id AND h.tag = $2)`, [tag])
-    res.json({ posts, tag })
+    const tag = req.params.tag.toLowerCase().replace(/^#/, "")
+    const sort = req.query.sort === "recent" ? "recent" : "top"
+    const orderLimit =
+      sort === "top"
+        ? `ORDER BY (SELECT COUNT(*) FROM likes l WHERE l.post_id = p.id) + (SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id) DESC, p.created_at DESC LIMIT 60`
+        : `ORDER BY p.created_at DESC LIMIT 60`
+    const [posts, countRows] = await Promise.all([
+      visiblePosts(req.user.id, `AND EXISTS (SELECT 1 FROM post_hashtags h WHERE h.post_id = p.id AND h.tag = $2)`, [tag], orderLimit),
+      sql`SELECT COUNT(*)::int AS c FROM post_hashtags WHERE tag = ${tag}`,
+    ])
+    res.json({ posts, tag, postCount: countRows[0].c, sort })
   } catch (err) {
     console.error("[v0] Hashtag error:", err)
     res.status(500).json({ error: "Failed to load hashtag feed" })
+  }
+})
+
+// Location feed (?sort=top|recent, default top)
+router.get("/location/:name", requireAuth, async (req, res) => {
+  try {
+    const name = decodeURIComponent(req.params.name || "").trim()
+    if (!name) return res.status(400).json({ error: "Location is required" })
+    const sort = req.query.sort === "recent" ? "recent" : "top"
+    const orderLimit =
+      sort === "top"
+        ? `ORDER BY (SELECT COUNT(*) FROM likes l WHERE l.post_id = p.id) + (SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id) DESC, p.created_at DESC LIMIT 60`
+        : `ORDER BY p.created_at DESC LIMIT 60`
+    const posts = await visiblePosts(req.user.id, `AND LOWER(p.location) = LOWER($2)`, [name], orderLimit)
+    // Use the canonical casing from the first post if available
+    const displayName = posts.length > 0 ? posts[0].location : name
+    res.json({ posts, location: displayName, postCount: posts.length, sort })
+  } catch (err) {
+    console.error("[v0] Location error:", err)
+    res.status(500).json({ error: "Failed to load location feed" })
   }
 })
 
