@@ -1,6 +1,9 @@
 /* ============ Profile page: header, highlights, tabs, follow system, moderation ============ */
 
-const profileUsername = decodeURIComponent(window.location.pathname.split("/profile/")[1] || "").toLowerCase()
+// Supports both /profile/:username and Instagram-style /:username URLs
+const profileUsername = decodeURIComponent(
+  window.location.pathname.split("/profile/")[1] || window.location.pathname.replace(/^\//, "") || "",
+).toLowerCase()
 
 /* ---------- icons ---------- */
 
