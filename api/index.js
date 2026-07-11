@@ -12,6 +12,7 @@ import storiesRoutes from "./routes/stories.js"
 import messagesRoutes from "./routes/messages.js"
 import reportsRoutes from "./routes/reports.js"
 import insightsRoutes from "./routes/insights.js"
+import { searchRouter, searchHistoryRouter } from "./routes/search.js"
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const publicDir = path.join(__dirname, "..", "public")
@@ -31,6 +32,8 @@ app.use("/api/stories", storiesRoutes)
 app.use("/api/messages", messagesRoutes)
 app.use("/api/reports", reportsRoutes)
 app.use("/api/insights", insightsRoutes)
+app.use("/api/search", searchRouter)
+app.use("/api/search-history", searchHistoryRouter)
 
 // Static frontend with long-lived caching for assets
 app.use(
@@ -62,6 +65,7 @@ app.get("/messages", page("messages.html"))
 app.get("/settings", page("settings.html"))
 app.get("/insights", page("insights.html"))
 app.get("/hashtag/:tag", page("hashtag.html"))
+app.get("/location/:name", page("location.html"))
 
 // 404 fallback
 app.use((req, res) => {
