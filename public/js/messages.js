@@ -1,8 +1,12 @@
-/* ============ Direct messages page (near-realtime via polling) ============ */
+/* ============ Direct messages page (Instagram-style layout, polling) ============ */
 
 let activeConvoId = null
+let activeConvo = null
+let activeMessages = []
 let lastMessageId = 0
 let pollTimer = null
+
+/* ---------- helpers ---------- */
 
 function convoTitle(c) {
   if (c.is_group) return c.name || "Group chat"
@@ -10,32 +14,72 @@ function convoTitle(c) {
   return p ? p.username : "Conversation"
 }
 
-function convoAvatar(c) {
-  if (c.is_group) return '<div class="avatar avatar-sm group-avatar">G</div>'
+function convoAvatar(c, size = "md") {
+  if (c.is_group) {
+    const parts = (c.participants || []).slice(0, 2)
+    if (parts.length >= 2) {
+      return `<div class="avatar-stack">${avatarHtml(parts[0], "sm")}${avatarHtml(parts[1], "sm")}</div>`
+    }
+    return `<div class="avatar avatar-${size} group-avatar">G</div>`
+  }
   const p = (c.participants || [])[0]
-  return p ? avatarHtml(p, "sm") : '<div class="avatar avatar-sm">?</div>'
+  return p ? avatarHtml(p, size) : `<div class="avatar avatar-${size}">?</div>`
 }
+
+function shortTime(dateStr) {
+  const seconds = Math.floor((Date.now() - new Date(dateStr).getTime()) / 1000)
+  if (seconds < 60) return "now"
+  const minutes = Math.floor(seconds / 60)
+  if (minutes < 60) return minutes + "m"
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return hours + "h"
+  const days = Math.floor(hours / 24)
+  if (days < 7) return days + "d"
+  return Math.floor(days / 7) + "w"
+}
+
+function threadTimestamp(dateStr) {
+  const d = new Date(dateStr)
+  const now = new Date()
+  const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+  const sameDay = d.toDateString() === now.toDateString()
+  if (sameDay) return "Today " + time
+  const yesterday = new Date(now)
+  yesterday.setDate(now.getDate() - 1)
+  if (d.toDateString() === yesterday.toDateString()) return "Yesterday " + time
+  return d.toLocaleDateString([], { month: "short", day: "numeric" }) + " " + time
+}
+
+/* ---------- inbox (left column) ---------- */
 
 async function loadInbox() {
   const list = document.getElementById("inbox-list")
   try {
     const { conversations } = await api("/api/messages/conversations")
     if (conversations.length === 0) {
-      list.innerHTML = '<p class="inbox-empty">No conversations yet. Start a new chat!</p>'
+      list.innerHTML = '<p class="inbox-empty">No conversations yet.<br/>Tap the pencil to start a new chat!</p>'
       return
     }
     list.innerHTML = conversations
-      .map(
-        (c) => `
+      .map((c) => {
+        const unread = c.unread_count > 0
+        const youSent = c.last_message_sender_id === currentUser.id
+        const preview = c.last_message
+          ? (youSent ? "You: " : "") + c.last_message
+          : "Start the conversation"
+        return `
       <button class="inbox-row ${c.id === activeConvoId ? "active" : ""}" data-id="${c.id}">
-        ${convoAvatar(c)}
+        ${convoAvatar(c, "md")}
         <div class="inbox-info">
-          <span class="inbox-name">${escapeHtml(convoTitle(c))}</span>
-          <span class="inbox-preview">${escapeHtml((c.last_message || "").slice(0, 40))}</span>
+          <span class="inbox-name ${unread ? "unread" : ""}">${escapeHtml(convoTitle(c))}</span>
+          <span class="inbox-preview ${unread ? "unread" : ""}">${escapeHtml(preview.slice(0, 48))}</span>
         </div>
-        ${c.unread_count > 0 ? `<span class="inbox-unread">${c.unread_count > 9 ? "9+" : c.unread_count}</span>` : ""}
+        <div class="inbox-meta">
+          ${c.last_message_at ? `<span class="inbox-time">${shortTime(c.last_message_at)}</span>` : ""}
+          ${unread ? '<span class="inbox-dot" aria-label="Unread messages"></span>' : ""}
+        </div>
       </button>`
-      )
+      })
       .join("")
     list.querySelectorAll(".inbox-row").forEach((row) => {
       row.addEventListener("click", () => openConversation(Number(row.dataset.id)))
@@ -45,40 +89,59 @@ async function loadInbox() {
   }
 }
 
-function renderMessages(messages, append = false) {
+/* ---------- message thread (grouped bubbles + time dividers) ---------- */
+
+const GROUP_GAP_MS = 5 * 60 * 1000 // messages within 5 min from same sender are grouped
+const DIVIDER_GAP_MS = 30 * 60 * 1000 // time divider when gap exceeds 30 min
+
+function renderThread() {
   const box = document.getElementById("chat-messages")
-  const html = messages
-    .map((m) => {
-      const mine = m.sender_id === currentUser.id
-      let extra = ""
-      if (m.shared_post_id && m.shared_post_image) {
-        extra = `<a class="shared-post" href="/profile/${escapeHtml(m.shared_post_username || "")}">
-          <img src="${escapeHtml(m.shared_post_image)}" alt="Shared post" loading="lazy" />
-          <span>${escapeHtml((m.shared_post_caption || "View post").slice(0, 60))}</span>
-        </a>`
-      }
-      return `
-      <div class="chat-msg ${mine ? "mine" : "theirs"}">
-        ${!mine ? avatarHtml({ username: m.sender_username, avatar_url: m.sender_avatar }, "sm") : ""}
-        <div class="chat-bubble">
-          ${!mine ? `<span class="chat-sender">${escapeHtml(m.sender_username)}</span>` : ""}
-          ${m.content ? `<span>${escapeHtml(m.content)}</span>` : ""}
-          ${extra}
-          <span class="chat-time">${timeAgo(m.created_at)}</span>
-        </div>
-      </div>`
-    })
-    .join("")
-  if (append) box.insertAdjacentHTML("beforeend", html)
-  else box.innerHTML = html
+  let html = ""
+  let prev = null
+  for (const m of activeMessages) {
+    const mine = m.sender_id === currentUser.id
+    const ts = new Date(m.created_at).getTime()
+    const prevTs = prev ? new Date(prev.created_at).getTime() : 0
+    const needsDivider = !prev || ts - prevTs > DIVIDER_GAP_MS
+    const sameGroup = prev && !needsDivider && prev.sender_id === m.sender_id && ts - prevTs < GROUP_GAP_MS
+
+    if (needsDivider) {
+      html += `<div class="chat-divider">${escapeHtml(threadTimestamp(m.created_at))}</div>`
+    }
+
+    let extra = ""
+    if (m.shared_post_id && m.shared_post_image) {
+      extra = `<a class="shared-post" href="/profile/${escapeHtml(m.shared_post_username || "")}">
+        <img src="${escapeHtml(m.shared_post_image)}" alt="Shared post" loading="lazy" />
+        <span>${escapeHtml((m.shared_post_caption || "View post").slice(0, 60))}</span>
+      </a>`
+    }
+
+    html += `
+    <div class="chat-msg ${mine ? "mine" : "theirs"} ${sameGroup ? "grouped" : "first-of-group"}">
+      ${!mine ? `<div class="chat-msg-avatar">${sameGroup ? "" : avatarHtml({ username: m.sender_username, avatar_url: m.sender_avatar }, "sm")}</div>` : ""}
+      <div class="chat-bubble">
+        ${!mine && !sameGroup && activeConvo?.is_group ? `<span class="chat-sender">${escapeHtml(m.sender_username)}</span>` : ""}
+        ${m.content ? `<span>${escapeHtml(m.content)}</span>` : ""}
+        ${extra}
+      </div>
+    </div>`
+    prev = m
+  }
+  box.innerHTML = html
   box.scrollTop = box.scrollHeight
 }
+
+/* ---------- open conversation ---------- */
 
 async function openConversation(id) {
   activeConvoId = id
   lastMessageId = 0
+  activeMessages = []
   clearInterval(pollTimer)
+  closeDrawer()
 
+  document.querySelector(".messages-layout").classList.add("chat-open")
   document.getElementById("chat-empty").classList.add("hidden")
   document.getElementById("chat-active").classList.remove("hidden")
   document.getElementById("chat-messages").innerHTML = '<div class="spinner" style="margin:40px auto"></div>'
@@ -86,21 +149,36 @@ async function openConversation(id) {
 
   try {
     const { conversation, messages } = await api(`/api/messages/conversations/${id}`)
+    activeConvo = conversation
+    const peer = (conversation.participants || [])[0]
+    const statusText = conversation.is_group
+      ? `${(conversation.participants || []).length + 1} members`
+      : "Active recently"
     document.getElementById("chat-header").innerHTML = `
-      ${convoAvatar(conversation)}
-      <span class="chat-title">${escapeHtml(convoTitle(conversation))}</span>
-      ${conversation.is_group ? `<span class="chat-sub">${(conversation.participants || []).length + 1} members</span>` : ""}
+      ${convoAvatar(conversation, "sm")}
+      <div class="chat-peer-info">
+        ${
+          conversation.is_group || !peer
+            ? `<span class="chat-title">${escapeHtml(convoTitle(conversation))}</span>`
+            : `<a class="chat-title" href="/profile/${escapeHtml(peer.username)}">${escapeHtml(peer.username)}</a>`
+        }
+        <span class="chat-sub">${escapeHtml(statusText)}</span>
+      </div>
     `
-    renderMessages(messages)
+    activeMessages = messages
+    renderThread()
     if (messages.length) lastMessageId = messages[messages.length - 1].id
     refreshMsgBadge()
+    loadInbox()
+    document.getElementById("chat-input").focus()
 
     pollTimer = setInterval(async () => {
       if (!activeConvoId) return
       try {
         const res = await api(`/api/messages/conversations/${activeConvoId}?after=${lastMessageId}`)
         if (res.messages.length) {
-          renderMessages(res.messages, true)
+          activeMessages = activeMessages.concat(res.messages)
+          renderThread()
           lastMessageId = res.messages[res.messages.length - 1].id
           loadInbox()
         }
@@ -111,37 +189,197 @@ async function openConversation(id) {
   }
 }
 
-function openNewDmModal() {
+function backToInbox() {
+  activeConvoId = null
+  activeConvo = null
+  clearInterval(pollTimer)
+  closeDrawer()
+  document.querySelector(".messages-layout").classList.remove("chat-open")
+  document.getElementById("chat-active").classList.add("hidden")
+  document.getElementById("chat-empty").classList.remove("hidden")
+  document.querySelectorAll(".inbox-row").forEach((r) => r.classList.remove("active"))
+}
+
+/* ---------- details drawer ---------- */
+
+function openDrawer() {
+  if (!activeConvo) return
+  const body = document.getElementById("chat-drawer-body")
+  const peer = (activeConvo.participants || [])[0]
+  const sharedMedia = activeMessages.filter((m) => m.shared_post_id && m.shared_post_image)
+
+  let profileSection = ""
+  if (!activeConvo.is_group && peer) {
+    profileSection = `
+      <div class="drawer-profile">
+        ${avatarHtml(peer, "lg")}
+        <span class="drawer-username">${escapeHtml(peer.username)}</span>
+        <a class="btn btn-ghost btn-sm" href="/profile/${escapeHtml(peer.username)}">View Profile</a>
+      </div>`
+  } else {
+    profileSection = `
+      <div class="drawer-profile">
+        ${convoAvatar(activeConvo, "lg")}
+        <span class="drawer-username">${escapeHtml(convoTitle(activeConvo))}</span>
+      </div>`
+  }
+
+  let membersSection = ""
+  if (activeConvo.is_group) {
+    membersSection = `
+      <div class="drawer-section">
+        <h4>Members</h4>
+        ${(activeConvo.participants || [])
+          .map(
+            (p) => `
+          <a class="drawer-member" href="/profile/${escapeHtml(p.username)}">
+            ${avatarHtml(p, "sm")}
+            <div class="drawer-member-info">
+              <span class="drawer-member-name">${escapeHtml(p.username)}</span>
+              <span class="drawer-member-sub">${escapeHtml(p.full_name || "")}</span>
+            </div>
+          </a>`
+          )
+          .join("")}
+        <div class="drawer-member">
+          ${avatarHtml(currentUser, "sm")}
+          <div class="drawer-member-info">
+            <span class="drawer-member-name">${escapeHtml(currentUser.username)} (you)</span>
+          </div>
+        </div>
+      </div>`
+  }
+
+  const mediaSection = `
+    <div class="drawer-section">
+      <h4>Shared Media</h4>
+      ${
+        sharedMedia.length === 0
+          ? '<p class="drawer-empty">No shared media yet.</p>'
+          : `<div class="drawer-media-grid">${sharedMedia
+              .map(
+                (m) =>
+                  `<a href="/profile/${escapeHtml(m.shared_post_username || "")}"><img src="${escapeHtml(m.shared_post_image)}" alt="Shared media" loading="lazy" /></a>`
+              )
+              .join("")}</div>`
+      }
+    </div>`
+
+  body.innerHTML = profileSection + membersSection + mediaSection
+  document.getElementById("chat-drawer").classList.remove("hidden")
+}
+
+function closeDrawer() {
+  document.getElementById("chat-drawer").classList.add("hidden")
+}
+
+/* ---------- new message overlay (chips + multi-select) ---------- */
+
+function openNewMessageModal() {
   const modal = openModal(
-    "New chat",
+    "New message",
     `
-    <div class="field">
-      <label for="dm-user">Username</label>
-      <input type="text" class="input" id="dm-user" placeholder="Search username..." autocomplete="off" />
-      <div id="dm-suggestions" class="share-suggestions"></div>
+    <div class="nm-to-row">
+      <span class="nm-to-label">To:</span>
+      <div class="nm-chips" id="nm-chips"></div>
+      <input type="text" class="nm-input" id="nm-input" placeholder="Search..." autocomplete="off" />
     </div>
-    <button class="btn btn-primary btn-full" id="dm-start">Start chat</button>`
+    <div class="field hidden" id="nm-group-name-field">
+      <label for="nm-group-name">Group name</label>
+      <input type="text" class="input" id="nm-group-name" placeholder="Name your group" maxlength="80" />
+    </div>
+    <div class="nm-results" id="nm-results"><p class="drawer-empty">Search for people to message.</p></div>
+    <button class="btn btn-primary btn-full" id="nm-chat-btn" disabled>Chat</button>`
   )
-  const input = modal.querySelector("#dm-user")
-  const sugEl = modal.querySelector("#dm-suggestions")
+
+  const input = modal.querySelector("#nm-input")
+  const chipsEl = modal.querySelector("#nm-chips")
+  const resultsEl = modal.querySelector("#nm-results")
+  const chatBtn = modal.querySelector("#nm-chat-btn")
+  const groupField = modal.querySelector("#nm-group-name-field")
+  const selected = [] // { username, full_name, avatar_url }
+
+  function renderChips() {
+    chipsEl.innerHTML = selected
+      .map(
+        (u, i) =>
+          `<span class="nm-chip">${escapeHtml(u.username)}<button type="button" data-i="${i}" aria-label="Remove ${escapeHtml(u.username)}">&times;</button></span>`
+      )
+      .join("")
+    chipsEl.querySelectorAll("button").forEach((b) =>
+      b.addEventListener("click", () => {
+        selected.splice(Number(b.dataset.i), 1)
+        renderChips()
+      })
+    )
+    chatBtn.disabled = selected.length === 0
+    groupField.classList.toggle("hidden", selected.length < 2)
+  }
+
   let timer
   input.addEventListener("input", () => {
     clearTimeout(timer)
     const q = input.value.trim()
-    if (!q) { sugEl.innerHTML = ""; return }
+    if (!q) {
+      resultsEl.innerHTML = '<p class="drawer-empty">Search for people to message.</p>'
+      return
+    }
     timer = setTimeout(async () => {
       try {
         const { users } = await api("/api/users/search?q=" + encodeURIComponent(q))
-        sugEl.innerHTML = users.slice(0, 5).map((u) => `<button class="share-sug" data-u="${escapeHtml(u.username)}">${avatarHtml(u, "sm")} <span>${escapeHtml(u.username)}</span></button>`).join("")
-        sugEl.querySelectorAll(".share-sug").forEach((b) => b.addEventListener("click", () => { input.value = b.dataset.u; sugEl.innerHTML = "" }))
+        const filtered = users.filter(
+          (u) => u.username !== currentUser.username && !selected.some((s) => s.username === u.username)
+        )
+        if (filtered.length === 0) {
+          resultsEl.innerHTML = '<p class="drawer-empty">No users found.</p>'
+          return
+        }
+        resultsEl.innerHTML = filtered
+          .slice(0, 8)
+          .map(
+            (u, i) => `
+          <button type="button" class="nm-result" data-i="${i}">
+            ${avatarHtml(u, "sm")}
+            <div class="drawer-member-info">
+              <span class="drawer-member-name">${escapeHtml(u.username)}</span>
+              <span class="drawer-member-sub">${escapeHtml(u.full_name || "")}</span>
+            </div>
+          </button>`
+          )
+          .join("")
+        resultsEl.querySelectorAll(".nm-result").forEach((btn) =>
+          btn.addEventListener("click", () => {
+            selected.push(filtered[Number(btn.dataset.i)])
+            input.value = ""
+            resultsEl.innerHTML = '<p class="drawer-empty">Search for people to message.</p>'
+            renderChips()
+            input.focus()
+          })
+        )
       } catch {}
     }, 250)
   })
-  modal.querySelector("#dm-start").addEventListener("click", async () => {
-    const username = input.value.trim().replace(/^@/, "")
-    if (!username) return toast("Enter a username", true)
+
+  chatBtn.addEventListener("click", async () => {
+    if (selected.length === 0) return
     try {
-      const { conversationId } = await api("/api/messages/conversations", { method: "POST", body: JSON.stringify({ username }) })
+      let conversationId
+      if (selected.length === 1) {
+        const res = await api("/api/messages/conversations", {
+          method: "POST",
+          body: JSON.stringify({ username: selected[0].username }),
+        })
+        conversationId = res.conversationId
+      } else {
+        const name =
+          modal.querySelector("#nm-group-name").value.trim() ||
+          selected.map((u) => u.username).slice(0, 3).join(", ")
+        const res = await api("/api/messages/conversations/group", {
+          method: "POST",
+          body: JSON.stringify({ name, usernames: selected.map((u) => u.username) }),
+        })
+        conversationId = res.conversationId
+      }
       closeModal()
       await loadInbox()
       openConversation(conversationId)
@@ -149,46 +387,74 @@ function openNewDmModal() {
       toast(err.message, true)
     }
   })
+
+  setTimeout(() => input.focus(), 60)
 }
 
-function openNewGroupModal() {
-  const modal = openModal(
-    "New group chat",
-    `
-    <div class="field">
-      <label for="grp-name">Group name</label>
-      <input type="text" class="input" id="grp-name" placeholder="Weekend crew" maxlength="80" />
-    </div>
-    <div class="field">
-      <label for="grp-users">Members (comma-separated usernames, min 2)</label>
-      <input type="text" class="input" id="grp-users" placeholder="alice, bob" />
-    </div>
-    <button class="btn btn-primary btn-full" id="grp-create">Create group</button>`
+/* ---------- input bar state + emoji picker ---------- */
+
+const EMOJIS = ["😀", "😂", "😍", "🥰", "😎", "🤔", "😢", "😡", "👍", "👏", "🙏", "🔥", "❤️", "💯", "🎉", "✨", "😅", "🤩", "😴", "😊"]
+
+function setupInputBar() {
+  const input = document.getElementById("chat-input")
+  const icons = document.getElementById("chat-input-icons")
+  const sendBtn = document.getElementById("chat-send")
+  const emojiBtn = document.getElementById("chat-emoji-btn")
+  const popover = document.getElementById("emoji-popover")
+
+  function syncState() {
+    const typing = input.value.trim().length > 0
+    icons.classList.toggle("hidden", typing)
+    sendBtn.classList.toggle("hidden", !typing)
+  }
+  input.addEventListener("input", syncState)
+  syncState()
+
+  popover.innerHTML = EMOJIS.map((e) => `<button type="button" class="emoji-opt">${e}</button>`).join("")
+  popover.querySelectorAll(".emoji-opt").forEach((b) =>
+    b.addEventListener("click", () => {
+      input.value += b.textContent
+      popover.classList.add("hidden")
+      input.focus()
+      syncState()
+    })
   )
-  modal.querySelector("#grp-create").addEventListener("click", async () => {
-    const name = modal.querySelector("#grp-name").value.trim()
-    const usernames = modal.querySelector("#grp-users").value.split(",").map((s) => s.trim().replace(/^@/, "")).filter(Boolean)
-    if (!name) return toast("Group needs a name", true)
-    if (usernames.length < 2) return toast("Add at least 2 members", true)
-    try {
-      const { conversationId } = await api("/api/messages/conversations/group", { method: "POST", body: JSON.stringify({ name, usernames }) })
-      closeModal()
-      await loadInbox()
-      openConversation(conversationId)
-    } catch (err) {
-      toast(err.message, true)
+  emojiBtn.addEventListener("click", (e) => {
+    e.stopPropagation()
+    popover.classList.toggle("hidden")
+  })
+  document.addEventListener("click", (e) => {
+    if (!popover.classList.contains("hidden") && !popover.contains(e.target) && e.target !== emojiBtn) {
+      popover.classList.add("hidden")
     }
   })
+
+  document.getElementById("chat-mic-btn").addEventListener("click", () => toast("Voice notes are not available yet"))
+  document.getElementById("chat-gallery-btn").addEventListener("click", () => toast("Photo attachments are not available yet"))
 }
+
+/* ---------- init ---------- */
 
 ;(async () => {
   const user = await requireSession()
   if (!user) return
   renderNavbar(user)
+
+  document.getElementById("inbox-username-text").textContent = user.username
   await loadInbox()
 
-  document.getElementById("new-dm-btn").addEventListener("click", openNewDmModal)
-  document.getElementById("new-group-btn").addEventListener("click", openNewGroupModal)
+  document.getElementById("new-msg-btn").addEventListener("click", openNewMessageModal)
+  document.getElementById("empty-new-msg-btn").addEventListener("click", openNewMessageModal)
+  document.getElementById("chat-back").addEventListener("click", backToInbox)
+  document.getElementById("chat-info-btn").addEventListener("click", () => {
+    const drawer = document.getElementById("chat-drawer")
+    drawer.classList.contains("hidden") ? openDrawer() : closeDrawer()
+  })
+  document.getElementById("drawer-close-btn").addEventListener("click", closeDrawer)
+  document.getElementById("chat-call-btn").addEventListener("click", () => toast("Voice calls are not available yet"))
+  document.getElementById("chat-video-btn").addEventListener("click", () => toast("Video calls are not available yet"))
+
+  setupInputBar()
 
   document.getElementById("chat-form").addEventListener("submit", async (e) => {
     e.preventDefault()
@@ -197,9 +463,14 @@ function openNewGroupModal() {
     const content = input.value.trim()
     if (!content) return
     input.value = ""
+    input.dispatchEvent(new Event("input"))
     try {
-      const { message } = await api(`/api/messages/conversations/${activeConvoId}`, { method: "POST", body: JSON.stringify({ content }) })
-      renderMessages([message], true)
+      const { message } = await api(`/api/messages/conversations/${activeConvoId}`, {
+        method: "POST",
+        body: JSON.stringify({ content }),
+      })
+      activeMessages.push(message)
+      renderThread()
       lastMessageId = message.id
       loadInbox()
     } catch (err) {
@@ -212,7 +483,10 @@ function openNewGroupModal() {
   const to = params.get("to")
   if (to) {
     try {
-      const { conversationId } = await api("/api/messages/conversations", { method: "POST", body: JSON.stringify({ username: to }) })
+      const { conversationId } = await api("/api/messages/conversations", {
+        method: "POST",
+        body: JSON.stringify({ username: to }),
+      })
       await loadInbox()
       openConversation(conversationId)
     } catch (err) {

@@ -16,6 +16,7 @@ router.get("/conversations", requireAuth, async (req, res) => {
       SELECT c.id, c.is_group, c.name,
         (SELECT m.content FROM messages m WHERE m.conversation_id = c.id ORDER BY m.created_at DESC LIMIT 1) AS last_message,
         (SELECT m.created_at FROM messages m WHERE m.conversation_id = c.id ORDER BY m.created_at DESC LIMIT 1) AS last_message_at,
+        (SELECT m.sender_id FROM messages m WHERE m.conversation_id = c.id ORDER BY m.created_at DESC LIMIT 1) AS last_message_sender_id,
         (SELECT COUNT(*)::int FROM messages m WHERE m.conversation_id = c.id AND m.created_at > cp.last_read_at AND m.sender_id <> ${req.user.id}) AS unread_count,
         COALESCE((
           SELECT JSON_AGG(JSON_BUILD_OBJECT('id', u.id, 'username', u.username, 'full_name', u.full_name, 'avatar_url', u.avatar_url))
