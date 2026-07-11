@@ -7,7 +7,7 @@
 
 const CP_MAX_FILES = 10
 const CP_MAX_IMAGE_MB = 12
-const CP_MAX_VIDEO_MB = 8
+const CP_MAX_VIDEO_MB = 20
 const CP_ACCEPTED = ["image/jpeg", "image/png", "video/mp4", "video/quicktime"]
 
 const CP_FILTERS = [
@@ -268,8 +268,23 @@ async function cpAddFiles(fileList, errEl) {
   }
   for (const file of accepted) {
     const kind = file.type.startsWith("video/") ? "video" : "image"
-    const src = URL.createObjectURL(file)
-    const entry = { file, kind, src, img: null }
+    // Copy the file into memory immediately. On mobile browsers (especially
+    // Android Chrome), picker-provided Files are read lazily and the underlying
+    // access can expire, which makes blob URLs go dead on later re-renders
+    // (e.g. the final "Create new post" step showing an unreadable video).
+    let stableBlob = file
+    try {
+      const buf = await file.arrayBuffer()
+      stableBlob = new Blob([buf], { type: file.type })
+    } catch {
+      if (errEl) {
+        errEl.textContent = `Could not read "${file.name}". Please try selecting it again.`
+        errEl.classList.remove("hidden")
+      }
+      continue
+    }
+    const src = URL.createObjectURL(stableBlob)
+    const entry = { file: stableBlob, kind, src, img: null }
     if (kind === "image") {
       entry.img = await new Promise((resolve, reject) => {
         const img = new Image()

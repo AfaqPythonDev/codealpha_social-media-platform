@@ -173,7 +173,8 @@ router.get("/:id(\\d+)", requireAuth, async (req, res) => {
 
 // ---------- CRUD ----------
 
-const MAX_MEDIA_CHARS = 4_000_000 // ~3MB binary per processed image/video (base64 data URL)
+const MAX_IMAGE_CHARS = 4_000_000 // ~3MB binary per processed image (base64 data URL)
+const MAX_VIDEO_CHARS = 28_500_000 // ~20MB binary per video (base64 data URL)
 
 router.post("/", requireAuth, async (req, res) => {
   try {
@@ -190,7 +191,8 @@ router.post("/", requireAuth, async (req, res) => {
         if (!/^(data:(image\/(jpeg|png|webp)|video\/(mp4|quicktime));base64,|https?:\/\/)/.test(url)) {
           return res.status(400).json({ error: "Unsupported media format" })
         }
-        if (url.length > MAX_MEDIA_CHARS) {
+        const maxChars = url.startsWith("data:video/") ? MAX_VIDEO_CHARS : MAX_IMAGE_CHARS
+        if (url.length > maxChars) {
           return res.status(400).json({ error: "A file is too large after processing. Try a smaller file." })
         }
         media.push(url)
