@@ -2,6 +2,7 @@ import { Router } from "express"
 import bcrypt from "bcryptjs"
 import { sql } from "../lib/db.js"
 import { requireAuth } from "../lib/auth.js"
+import { storeMediaIfDataUrl } from "../lib/media.js"
 
 const router = Router()
 
@@ -197,12 +198,18 @@ router.put("/me", requireAuth, async (req, res) => {
       return res.status(400).json({ error: Object.values(errors)[0], fieldErrors: errors })
     }
 
+    // Upload base64 avatar to Blob storage so the DB only stores a small URL.
+    let newAvatar = req.user.avatar_url
+    if (avatarUrl !== undefined) {
+      newAvatar = await storeMediaIfDataUrl(avatarUrl, "avatars")
+    }
+
     const rows = await sql`
       UPDATE users SET
         username = ${newUsername},
         full_name = ${newName},
         bio = ${newBio},
-        avatar_url = ${avatarUrl !== undefined ? avatarUrl : req.user.avatar_url},
+        avatar_url = ${newAvatar},
         website = ${newWebsite},
         email = ${newEmail},
         gender = ${newGender},

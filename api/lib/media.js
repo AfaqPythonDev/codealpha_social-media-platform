@@ -1,0 +1,35 @@
+import { put } from "@vercel/blob"
+
+const EXT_BY_MIME = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+  "image/gif": "gif",
+  "video/mp4": "mp4",
+  "video/quicktime": "mov",
+}
+
+/**
+ * If `url` is a base64 data URL, upload it to Vercel Blob and return the blob URL.
+ * Otherwise (http/https path or regular file path), return it unchanged.
+ * This keeps giant base64 strings OUT of the database so feed responses stay small.
+ */
+export async function storeMediaIfDataUrl(url, prefix = "media") {
+  if (typeof url !== "string" || !url.startsWith("data:")) return url
+
+  const match = url.match(/^data:([a-z]+\/[a-z0-9.+-]+);base64,(.+)$/i)
+  if (!match) throw new Error("Invalid data URL")
+
+  const mime = match[1].toLowerCase()
+  const ext = EXT_BY_MIME[mime]
+  if (!ext) throw new Error("Unsupported media type")
+
+  const buffer = Buffer.from(match[2], "base64")
+  const name = `${prefix}/${Date.now()}-${Math.random().toString(36).slice(2, 10)}.${ext}`
+
+  const blob = await put(name, buffer, {
+    access: "public",
+    contentType: mime,
+  })
+  return blob.url
+}

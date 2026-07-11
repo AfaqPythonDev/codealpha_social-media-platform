@@ -1,6 +1,7 @@
 import { Router } from "express"
 import { sql } from "../lib/db.js"
 import { requireAuth } from "../lib/auth.js"
+import { storeMediaIfDataUrl } from "../lib/media.js"
 
 const router = Router()
 
@@ -65,11 +66,11 @@ router.get("/user/:username", requireAuth, async (req, res) => {
 router.post("/", requireAuth, async (req, res) => {
   try {
     const { imageUrl, mediaUrl, textOverlay, bgColor, closeFriendsOnly, audience, overlays } = req.body || {}
-    const media = (mediaUrl || imageUrl || "").trim()
+    let media = (mediaUrl || imageUrl || "").trim()
     if (!media && !textOverlay?.trim()) {
       return res.status(400).json({ error: "Story needs an image or text" })
     }
-    if (media.length > 2_000_000) return res.status(400).json({ error: "Image is too large" })
+    if (media.length > 8_000_000) return res.status(400).json({ error: "Image is too large" })
     if (textOverlay && textOverlay.length > 500) return res.status(400).json({ error: "Text is too long" })
 
     // Validate overlays metadata (array of plain objects, bounded size)
@@ -81,6 +82,9 @@ router.post("/", requireAuth, async (req, res) => {
       overlaysJson = JSON.stringify(overlays)
       if (overlaysJson.length > 100_000) return res.status(400).json({ error: "Overlays too large" })
     }
+
+    // Upload base64 media to Blob storage so the DB only stores a small URL.
+    media = await storeMediaIfDataUrl(media, "stories")
 
     const cf = audience === "closeFriends" || !!closeFriendsOnly
     const rows = await sql`

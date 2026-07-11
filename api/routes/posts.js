@@ -1,6 +1,7 @@
 import { Router } from "express"
 import { sql } from "../lib/db.js"
 import { requireAuth } from "../lib/auth.js"
+import { storeMediaIfDataUrl } from "../lib/media.js"
 
 const router = Router()
 
@@ -208,6 +209,9 @@ router.post("/", requireAuth, async (req, res) => {
     if (caption && caption.length > 2200) {
       return res.status(400).json({ error: "Caption is too long (max 2200 chars)" })
     }
+
+    // Upload base64 media to Blob storage so the DB only stores small URLs.
+    media = await Promise.all(media.map((m) => storeMediaIfDataUrl(m, "posts")))
 
     const rows = await sql`
       INSERT INTO posts (user_id, caption, image_url, location, comments_enabled, hide_likes, alt_text)
