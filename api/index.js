@@ -1,4 +1,5 @@
 import express from "express"
+import compression from "compression"
 import cookieParser from "cookie-parser"
 import path from "path"
 import { fileURLToPath } from "url"
@@ -17,6 +18,7 @@ const publicDir = path.join(__dirname, "..", "public")
 
 const app = express()
 
+app.use(compression())
 app.use(express.json({ limit: "60mb" }))
 app.use(cookieParser())
 
@@ -30,8 +32,23 @@ app.use("/api/messages", messagesRoutes)
 app.use("/api/reports", reportsRoutes)
 app.use("/api/insights", insightsRoutes)
 
-// Static frontend
-app.use(express.static(publicDir))
+// Static frontend with long-lived caching for assets
+app.use(
+  express.static(publicDir, {
+    setHeaders: (res, filePath) => {
+      if (/\.(webp|png|jpe?g|gif|svg|ico|woff2?|mp4)$/i.test(filePath)) {
+        // Images and fonts: cache for 30 days
+        res.setHeader("Cache-Control", "public, max-age=2592000, immutable")
+      } else if (/\.(js|css)$/i.test(filePath)) {
+        // JS/CSS: cache for 1 hour, revalidate in background
+        res.setHeader("Cache-Control", "public, max-age=3600, stale-while-revalidate=86400")
+      } else {
+        // HTML: always revalidate
+        res.setHeader("Cache-Control", "no-cache")
+      }
+    },
+  }),
+)
 
 // Page routes (clean URLs)
 const page = (name) => (req, res) => res.sendFile(path.join(publicDir, name))
