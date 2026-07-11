@@ -22,7 +22,7 @@ function postMediaHtml(post) {
   if (media.length === 0) return ""
   const alt = post.alt_text || `Post by ${post.username}`
   const slide = (url, i) =>
-    url.startsWith("data:video")
+    url.startsWith("data:video") || /\.(mp4|webm|mov)(\?|$)/i.test(url)
       ? `<video src="${escapeHtml(url)}" controls muted playsinline class="carousel-slide ${i === 0 ? "active" : ""}" data-slide="${i}"></video>`
       : `<img src="${escapeHtml(url)}" alt="${escapeHtml(alt)}" loading="lazy" class="carousel-slide ${i === 0 ? "active" : ""}" data-slide="${i}" onerror="this.closest('.post-image-wrap').style.display='none'" />`
   return `
