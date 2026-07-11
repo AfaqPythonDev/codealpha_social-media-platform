@@ -1,6 +1,7 @@
 import { Router } from "express"
 import { sql } from "../lib/db.js"
 import { requireAuth } from "../lib/auth.js"
+import { storeMediaIfDataUrl } from "../lib/media.js"
 
 const router = Router()
 
@@ -194,15 +195,18 @@ router.post("/conversations/:id", requireAuth, async (req, res) => {
     const { content, sharedPostId, storyReplyId, imageUrl } = req.body || {}
     if (!content?.trim() && !sharedPostId && !imageUrl) return res.status(400).json({ error: "Message cannot be empty" })
     if (content && content.length > 2000) return res.status(400).json({ error: "Message is too long" })
+    let storedImageUrl = null
     if (imageUrl) {
       if (typeof imageUrl !== "string" || imageUrl.length > 4_000_000 || !/^data:image\/(jpeg|png|webp|gif);base64,/.test(imageUrl)) {
         return res.status(400).json({ error: "Invalid image" })
       }
+      // Upload to Blob storage so the DB only stores a small URL.
+      storedImageUrl = await storeMediaIfDataUrl(imageUrl, "messages")
     }
 
     const rows = await sql`
       INSERT INTO messages (conversation_id, sender_id, content, image_url, shared_post_id, story_reply_id)
-      VALUES (${id}, ${req.user.id}, ${content?.trim() || ""}, ${imageUrl || null}, ${Number(sharedPostId) || null}, ${Number(storyReplyId) || null})
+      VALUES (${id}, ${req.user.id}, ${content?.trim() || ""}, ${storedImageUrl}, ${Number(sharedPostId) || null}, ${Number(storyReplyId) || null})
       RETURNING id, content, image_url, shared_post_id, story_reply_id, created_at
     `
     typingState.get(id)?.delete(req.user.id)
