@@ -393,7 +393,7 @@ function openNewMessageModal() {
 
 /* ---------- input bar state + emoji picker ---------- */
 
-const EMOJIS = ["😀", "😂", "😍", "🥰", "😎", "🤔", "😢", "😡", "👍", "👏", "🙏", "🔥", "❤️", "💯", "🎉", "✨", "😅", "🤩", "😴", "🫶"]
+const EMOJIS = ["😀", "😂", "😍", "🥰", "😎", "🤔", "😢", "😡", "👍", "👏", "🙏", "🔥", "❤️", "💯", "🎉", "✨", "😅", "🤩", "😴", "😊"]
 
 function setupInputBar() {
   const input = document.getElementById("chat-input")
