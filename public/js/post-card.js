@@ -23,7 +23,7 @@ function postMediaHtml(post) {
   const alt = post.alt_text || `Post by ${post.username}`
   const slide = (url, i) =>
     url.startsWith("data:video") || /\.(mp4|webm|mov)(\?|$)/i.test(url)
-      ? `<video src="${escapeHtml(url)}" controls muted playsinline class="carousel-slide ${i === 0 ? "active" : ""}" data-slide="${i}"></video>`
+      ? `<video src="${escapeHtml(url)}" muted loop playsinline preload="metadata" class="carousel-slide post-video ${i === 0 ? "active" : ""}" data-slide="${i}"></video>`
       : `<img src="${escapeHtml(url)}" alt="${escapeHtml(alt)}" loading="lazy" class="carousel-slide ${i === 0 ? "active" : ""}" data-slide="${i}" onerror="this.closest('.post-image-wrap').style.display='none'" />`
   return `
     <div class="post-image-wrap ${media.length > 1 ? "is-carousel" : ""}">
@@ -86,6 +86,31 @@ function wirePostCard(el, { onRemoved } = {}) {
   // Record view for insights
   api(`/api/posts/${postId}/view`, { method: "POST" }).catch(() => {})
 
+  // Smooth video playback: autoplay when visible, pause off-screen, click toggles sound
+  const videos = el.querySelectorAll(".post-video")
+  if (videos.length) {
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          const vid = entry.target
+          if (entry.isIntersecting && vid.classList.contains("active")) {
+            vid.play().catch(() => {})
+          } else {
+            vid.pause()
+          }
+        })
+      },
+      { threshold: 0.5 }
+    )
+    videos.forEach((vid) => {
+      observer.observe(vid)
+      vid.addEventListener("click", (e) => {
+        e.stopPropagation()
+        vid.muted = !vid.muted
+      })
+    })
+  }
+
   // Carousel navigation
   const carousel = el.querySelector(".post-image-wrap.is-carousel")
   if (carousel) {
@@ -97,7 +122,10 @@ function wirePostCard(el, { onRemoved } = {}) {
     let idx = 0
     function goTo(i) {
       idx = Math.max(0, Math.min(slides.length - 1, i))
-      slides.forEach((s, si) => s.classList.toggle("active", si === idx))
+      slides.forEach((s, si) => {
+        s.classList.toggle("active", si === idx)
+        if (s.tagName === "VIDEO") si === idx ? s.play().catch(() => {}) : s.pause()
+      })
       dots.forEach((d, di) => d.classList.toggle("active", di === idx))
       prevBtn.classList.toggle("hidden", idx === 0)
       nextBtn.classList.toggle("hidden", idx === slides.length - 1)

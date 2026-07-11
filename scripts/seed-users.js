@@ -140,14 +140,14 @@ const POSTS = [
   },
   {
     username: "mahnoor_shaikh",
-    image_url: "https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4",
-    caption: "A little cinematic cut from my latest travel shoot. Sound on! #TravelFilm #Cinematography",
+    image_url: "/videos/reel-flowers.mp4",
+    caption: "Spring blooms from my latest nature shoot. Sound on! #Spring #Flowers #Nature",
     location: "Northern Pakistan",
     daysAgo: 1,
   },
   {
     username: "usman_tariq",
-    image_url: "https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoyrides.mp4",
+    image_url: "/videos/reel-highlights.mp4",
     caption: "Weekend highlights reel. What a match it was! #Cricket #Highlights",
     location: "Lahore",
     daysAgo: 0,
