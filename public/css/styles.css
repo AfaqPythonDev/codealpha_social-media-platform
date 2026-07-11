@@ -989,6 +989,57 @@ body.search-panel-open main { opacity: 0.45; transition: opacity 0.25s ease; poi
 .grid-post:hover .overlay { opacity: 1; }
 .grid-post .overlay span { display: flex; align-items: center; gap: 6px; }
 .grid-post .overlay svg { width: 18px; height: 18px; fill: #fff; }
+.grid-post video { width: 100%; height: 100%; object-fit: cover; }
+/* Type badge (video / carousel) top-right of a grid tile */
+.grid-post .tile-badge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  color: #fff;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.6));
+  pointer-events: none;
+}
+.grid-post .tile-badge svg { width: 18px; height: 18px; display: block; }
+/* View-count overlay bottom-left of a Reels tile */
+.grid-post .tile-views {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.6));
+  pointer-events: none;
+}
+.grid-post .tile-views svg { width: 15px; height: 15px; }
+/* Unarchive control on archive-view tiles */
+.grid-post .unarchive-btn {
+  position: absolute;
+  bottom: 8px;
+  right: 8px;
+  padding: 4px 10px;
+  border: none;
+  border-radius: 6px;
+  background: rgba(13, 12, 16, 0.75);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.grid-post .unarchive-btn:hover { background: rgba(13, 12, 16, 0.95); }
+/* Clickable stat buttons in the profile header */
+.profile-stats .stat-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: 14px;
+  color: inherit;
+  cursor: pointer;
+  font-family: inherit;
+}
 .grid-post-text {
   padding: 14px;
   font-size: 13px;
@@ -1457,6 +1508,7 @@ body.search-panel-open main { opacity: 0.45; transition: opacity 0.25s ease; poi
   transition: color 0.2s ease;
 }
 .profile-tab.active { color: var(--foreground); border-top-color: var(--foreground); }
+.profile-tab svg { width: 22px; height: 22px; display: block; }
 
 /* ---------- explore ---------- */
 .explore-grid {

@@ -67,6 +67,13 @@ app.get("/insights", page("insights.html"))
 app.get("/hashtag/:tag", page("hashtag.html"))
 app.get("/location/:name", page("location.html"))
 
+// Instagram-style short profile URLs (/username) — must come after all named routes.
+// Only match plausible usernames so asset/unknown paths still 404 properly.
+app.get("/:username", (req, res, next) => {
+  if (!/^[a-zA-Z0-9_.]{3,30}$/.test(req.params.username)) return next()
+  res.sendFile(path.join(publicDir, "profile.html"))
+})
+
 // 404 fallback
 app.use((req, res) => {
   if (req.path.startsWith("/api/")) {
