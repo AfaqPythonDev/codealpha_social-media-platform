@@ -33,10 +33,11 @@ async function isParticipant(conversationId, userId) {
 router.get("/conversations", requireAuth, async (req, res) => {
   try {
     const conversations = await sql`
-      SELECT c.id, c.is_group, c.name,
+      SELECT c.id, c.is_group, c.name, cp.muted,
         (SELECT m.content FROM messages m WHERE m.conversation_id = c.id ORDER BY m.created_at DESC LIMIT 1) AS last_message,
         (SELECT m.created_at FROM messages m WHERE m.conversation_id = c.id ORDER BY m.created_at DESC LIMIT 1) AS last_message_at,
         (SELECT m.sender_id FROM messages m WHERE m.conversation_id = c.id ORDER BY m.created_at DESC LIMIT 1) AS last_message_sender_id,
+        (SELECT m.image_url IS NOT NULL FROM messages m WHERE m.conversation_id = c.id ORDER BY m.created_at DESC LIMIT 1) AS last_message_has_image,
         (SELECT COUNT(*)::int FROM messages m WHERE m.conversation_id = c.id AND m.created_at > cp.last_read_at AND m.sender_id <> ${req.user.id}) AS unread_count,
         COALESCE((
           SELECT JSON_AGG(JSON_BUILD_OBJECT('id', u.id, 'username', u.username, 'full_name', u.full_name, 'avatar_url', u.avatar_url))
@@ -137,7 +138,7 @@ router.get("/conversations/:id", requireAuth, async (req, res) => {
     if (!(await isParticipant(id, req.user.id))) return res.status(403).json({ error: "Not your conversation" })
     const after = Number(req.query.after) || 0
 
-    const [convo, messages, peerRead] = await Promise.all([
+    const [convo, messages, peerRead, myPart] = await Promise.all([
       sql`
         SELECT c.id, c.is_group, c.name,
           COALESCE((
@@ -148,13 +149,16 @@ router.get("/conversations/:id", requireAuth, async (req, res) => {
         FROM conversations c WHERE c.id = ${id}
       `,
       sql`
-        SELECT m.id, m.content, m.image_url, m.shared_post_id, m.story_reply_id, m.created_at,
+        SELECT m.id, m.content, m.image_url, m.audio_url, m.audio_duration, m.shared_post_id, m.story_reply_id, m.created_at,
           u.id AS sender_id, u.username AS sender_username, u.avatar_url AS sender_avatar,
-          p.image_url AS shared_post_image, p.caption AS shared_post_caption, pu.username AS shared_post_username
+          p.image_url AS shared_post_image, p.caption AS shared_post_caption, pu.username AS shared_post_username,
+          s.image_url AS story_image, s.bg_color AS story_bg, s.text_overlay AS story_text, su.username AS story_username
         FROM messages m
         JOIN users u ON u.id = m.sender_id
         LEFT JOIN posts p ON p.id = m.shared_post_id
         LEFT JOIN users pu ON pu.id = p.user_id
+        LEFT JOIN stories s ON s.id = m.story_reply_id
+        LEFT JOIN users su ON su.id = s.user_id
         WHERE m.conversation_id = ${id} AND m.id > ${after}
         ORDER BY m.created_at ASC
         LIMIT 100
@@ -163,6 +167,10 @@ router.get("/conversations/:id", requireAuth, async (req, res) => {
         SELECT MIN(last_read_at) AS peer_read_at
         FROM conversation_participants
         WHERE conversation_id = ${id} AND user_id <> ${req.user.id}
+      `,
+      sql`
+        SELECT muted FROM conversation_participants
+        WHERE conversation_id = ${id} AND user_id = ${req.user.id}
       `,
     ])
     await sql`UPDATE conversation_participants SET last_read_at = NOW() WHERE conversation_id = ${id} AND user_id = ${req.user.id}`

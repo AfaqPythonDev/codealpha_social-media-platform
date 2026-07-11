@@ -67,8 +67,9 @@ async function loadInbox() {
       .map((c) => {
         const unread = c.unread_count > 0
         const youSent = c.last_message_sender_id === currentUser.id
-        const preview = c.last_message
-          ? (youSent ? "You: " : "") + c.last_message
+        const previewText = c.last_message || (c.last_message_has_image ? "Sent a photo" : "")
+        const preview = previewText
+          ? (youSent ? "You: " : "") + previewText
           : "Start the conversation"
         return `
       <button class="inbox-row ${c.id === activeConvoId ? "active" : ""}" data-id="${c.id}">
@@ -292,7 +293,12 @@ function openDrawer() {
   if (!activeConvo) return
   const body = document.getElementById("chat-drawer-body")
   const peer = (activeConvo.participants || [])[0]
-  const sharedMedia = activeMessages.filter((m) => m.shared_post_id && m.shared_post_image)
+  const sharedMedia = activeMessages
+    .filter((m) => (m.shared_post_id && m.shared_post_image) || m.image_url)
+    .map((m) => ({
+      src: m.image_url || m.shared_post_image,
+      href: m.image_url ? null : `/profile/${m.shared_post_username || ""}`,
+    }))
 
   let profileSection = ""
   if (!activeConvo.is_group && peer) {
@@ -343,9 +349,10 @@ function openDrawer() {
         sharedMedia.length === 0
           ? '<p class="drawer-empty">No shared media yet.</p>'
           : `<div class="drawer-media-grid">${sharedMedia
-              .map(
-                (m) =>
-                  `<a href="/profile/${escapeHtml(m.shared_post_username || "")}"><img src="${escapeHtml(m.shared_post_image)}" alt="Shared media" loading="lazy" /></a>`
+              .map((m) =>
+                m.href
+                  ? `<a href="${escapeHtml(m.href)}"><img src="${escapeHtml(m.src)}" alt="Shared media" loading="lazy" /></a>`
+                  : `<img src="${escapeHtml(m.src)}" alt="Shared media" loading="lazy" />`
               )
               .join("")}</div>`
       }
