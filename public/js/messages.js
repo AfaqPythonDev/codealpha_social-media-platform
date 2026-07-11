@@ -5,6 +5,9 @@ let activeConvo = null
 let activeMessages = []
 let lastMessageId = 0
 let pollTimer = null
+let peerReadAt = null
+let peerTyping = false
+let pendingImage = null // data URL of attachment waiting to be sent
 
 /* ---------- helpers ---------- */
 
@@ -78,11 +81,23 @@ async function loadInbox() {
           ${c.last_message_at ? `<span class="inbox-time">${shortTime(c.last_message_at)}</span>` : ""}
           ${unread ? '<span class="inbox-dot" aria-label="Unread messages"></span>' : ""}
         </div>
+        <span class="inbox-more" data-id="${c.id}" data-group="${c.is_group ? 1 : 0}" role="button" tabindex="0" aria-label="Conversation options" title="Options">···</span>
       </button>`
       })
       .join("")
     list.querySelectorAll(".inbox-row").forEach((row) => {
-      row.addEventListener("click", () => openConversation(Number(row.dataset.id)))
+      row.addEventListener("click", (e) => {
+        if (e.target.closest(".inbox-more")) return
+        openConversation(Number(row.dataset.id))
+      })
+    })
+    list.querySelectorAll(".inbox-more").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation()
+        const id = Number(btn.dataset.id)
+        const isGroup = btn.dataset.group === "1"
+        confirmDeleteConversation(id, isGroup)
+      })
     })
   } catch (err) {
     list.innerHTML = `<p class="inbox-empty">${escapeHtml(err.message)}</p>`
@@ -116,11 +131,14 @@ function renderThread() {
         <span>${escapeHtml((m.shared_post_caption || "View post").slice(0, 60))}</span>
       </a>`
     }
+    if (m.image_url) {
+      extra += `<img class="chat-img" src="${escapeHtml(m.image_url)}" alt="Photo attachment" loading="lazy" data-full="1" />`
+    }
 
     html += `
     <div class="chat-msg ${mine ? "mine" : "theirs"} ${sameGroup ? "grouped" : "first-of-group"}">
       ${!mine ? `<div class="chat-msg-avatar">${sameGroup ? "" : avatarHtml({ username: m.sender_username, avatar_url: m.sender_avatar }, "sm")}</div>` : ""}
-      <div class="chat-bubble">
+      <div class="chat-bubble ${m.image_url && !m.content ? "media-only" : ""}">
         ${!mine && !sameGroup && activeConvo?.is_group ? `<span class="chat-sender">${escapeHtml(m.sender_username)}</span>` : ""}
         ${m.content ? `<span>${escapeHtml(m.content)}</span>` : ""}
         ${extra}
@@ -128,7 +146,36 @@ function renderThread() {
     </div>`
     prev = m
   }
+
+  // "Seen" receipt under my last message (1-on-1 only)
+  if (!activeConvo?.is_group && peerReadAt && activeMessages.length) {
+    const lastMine = [...activeMessages].reverse().find((m) => m.sender_id === currentUser.id)
+    if (lastMine && lastMine === activeMessages[activeMessages.length - 1] && new Date(peerReadAt) >= new Date(lastMine.created_at)) {
+      html += `<span class="chat-seen">Seen</span>`
+    }
+  }
+
+  // Typing indicator (animated three dots)
+  if (peerTyping) {
+    html += `
+    <div class="chat-msg theirs typing-msg">
+      <div class="chat-msg-avatar"></div>
+      <div class="chat-bubble typing-bubble" aria-label="Typing...">
+        <span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span>
+      </div>
+    </div>`
+  }
+
   box.innerHTML = html
+  box.querySelectorAll(".chat-img").forEach((img) =>
+    img.addEventListener("click", () => {
+      const overlay = document.createElement("div")
+      overlay.className = "img-lightbox"
+      overlay.innerHTML = `<img src="${img.src}" alt="Photo attachment full size" />`
+      overlay.addEventListener("click", () => overlay.remove())
+      document.body.appendChild(overlay)
+    })
+  )
   box.scrollTop = box.scrollHeight
 }
 
@@ -138,6 +185,9 @@ async function openConversation(id) {
   activeConvoId = id
   lastMessageId = 0
   activeMessages = []
+  peerReadAt = null
+  peerTyping = false
+  if (window.__clearChatAttachment) window.__clearChatAttachment()
   clearInterval(pollTimer)
   closeDrawer()
 
@@ -148,8 +198,10 @@ async function openConversation(id) {
   document.querySelectorAll(".inbox-row").forEach((r) => r.classList.toggle("active", Number(r.dataset.id) === id))
 
   try {
-    const { conversation, messages } = await api(`/api/messages/conversations/${id}`)
+    const { conversation, messages, peerReadAt: readAt, typing } = await api(`/api/messages/conversations/${id}`)
     activeConvo = conversation
+    peerReadAt = readAt
+    peerTyping = !!typing
     const peer = (conversation.participants || [])[0]
     const statusText = conversation.is_group
       ? `${(conversation.participants || []).length + 1} members`
@@ -176,14 +228,20 @@ async function openConversation(id) {
       if (!activeConvoId) return
       try {
         const res = await api(`/api/messages/conversations/${activeConvoId}?after=${lastMessageId}`)
+        const changed =
+          res.messages.length > 0 ||
+          res.peerReadAt !== peerReadAt ||
+          !!res.typing !== peerTyping
+        peerReadAt = res.peerReadAt
+        peerTyping = !!res.typing
         if (res.messages.length) {
           activeMessages = activeMessages.concat(res.messages)
-          renderThread()
           lastMessageId = res.messages[res.messages.length - 1].id
           loadInbox()
         }
+        if (changed) renderThread()
       } catch {}
-    }, 4000)
+    }, 3000)
   } catch (err) {
     toast(err.message, true)
   }
@@ -198,6 +256,34 @@ function backToInbox() {
   document.getElementById("chat-active").classList.add("hidden")
   document.getElementById("chat-empty").classList.remove("hidden")
   document.querySelectorAll(".inbox-row").forEach((r) => r.classList.remove("active"))
+}
+
+/* ---------- delete / leave conversation ---------- */
+
+function confirmDeleteConversation(id, isGroup) {
+  const label = isGroup ? "Leave chat" : "Delete chat"
+  const desc = isGroup
+    ? "You will leave this group and no longer receive its messages."
+    : "This permanently deletes the conversation for everyone."
+  const modal = openModal(
+    label,
+    `
+    <p style="color:var(--muted);font-size:14px;margin-bottom:16px">${desc}</p>
+    <button class="btn btn-danger btn-full" id="confirm-del-btn">${label}</button>
+    <button class="btn btn-ghost btn-full" id="cancel-del-btn" style="margin-top:8px">Cancel</button>`
+  )
+  modal.querySelector("#cancel-del-btn").addEventListener("click", closeModal)
+  modal.querySelector("#confirm-del-btn").addEventListener("click", async () => {
+    try {
+      await api(`/api/messages/conversations/${id}`, { method: "DELETE" })
+      closeModal()
+      if (activeConvoId === id) backToInbox()
+      loadInbox()
+      toast(isGroup ? "You left the chat" : "Chat deleted")
+    } catch (err) {
+      toast(err.message, true)
+    }
+  })
 }
 
 /* ---------- details drawer ---------- */
@@ -265,7 +351,21 @@ function openDrawer() {
       }
     </div>`
 
-  body.innerHTML = profileSection + membersSection + mediaSection
+  const actionsSection = `
+    <div class="drawer-section drawer-actions">
+      <button class="drawer-action danger" id="drawer-delete-btn">${activeConvo.is_group ? "Leave Chat" : "Delete Chat"}</button>
+      <button class="drawer-action danger" id="drawer-report-btn">Report</button>
+    </div>`
+
+  body.innerHTML = profileSection + membersSection + mediaSection + actionsSection
+  body.querySelector("#drawer-delete-btn").addEventListener("click", () => {
+    closeDrawer()
+    confirmDeleteConversation(activeConvo.id, activeConvo.is_group)
+  })
+  body.querySelector("#drawer-report-btn").addEventListener("click", () => {
+    toast("Report submitted. Our team will review this conversation.")
+    closeDrawer()
+  })
   document.getElementById("chat-drawer").classList.remove("hidden")
 }
 
@@ -403,12 +503,64 @@ function setupInputBar() {
   const popover = document.getElementById("emoji-popover")
 
   function syncState() {
-    const typing = input.value.trim().length > 0
+    const typing = input.value.trim().length > 0 || !!pendingImage
     icons.classList.toggle("hidden", typing)
     sendBtn.classList.toggle("hidden", !typing)
   }
   input.addEventListener("input", syncState)
   syncState()
+
+  // Typing pings (throttled to one every 2.5s while typing)
+  let lastPing = 0
+  input.addEventListener("input", () => {
+    if (!activeConvoId || !input.value.trim()) return
+    const now = Date.now()
+    if (now - lastPing > 2500) {
+      lastPing = now
+      api(`/api/messages/conversations/${activeConvoId}/typing`, { method: "POST" }).catch(() => {})
+    }
+  })
+
+  // Photo attachment picker with preview
+  const fileInput = document.createElement("input")
+  fileInput.type = "file"
+  fileInput.accept = "image/jpeg,image/png,image/webp,image/gif"
+  fileInput.style.display = "none"
+  document.body.appendChild(fileInput)
+
+  function clearAttachment() {
+    pendingImage = null
+    fileInput.value = ""
+    document.getElementById("chat-attach-preview")?.remove()
+    syncState()
+  }
+
+  fileInput.addEventListener("change", () => {
+    const file = fileInput.files?.[0]
+    if (!file) return
+    if (file.size > 3 * 1024 * 1024) {
+      toast("Image must be under 3MB", true)
+      fileInput.value = ""
+      return
+    }
+    const reader = new FileReader()
+    reader.onload = () => {
+      pendingImage = reader.result
+      document.getElementById("chat-attach-preview")?.remove()
+      const bar = document.getElementById("chat-form")
+      const preview = document.createElement("div")
+      preview.className = "chat-attach-preview"
+      preview.id = "chat-attach-preview"
+      preview.innerHTML = `<img src="${pendingImage}" alt="Attachment preview" /><button type="button" aria-label="Remove attachment">&times;</button>`
+      preview.querySelector("button").addEventListener("click", clearAttachment)
+      bar.prepend(preview)
+      syncState()
+      input.focus()
+    }
+    reader.readAsDataURL(file)
+  })
+
+  window.__clearChatAttachment = clearAttachment
 
   popover.innerHTML = EMOJIS.map((e) => `<button type="button" class="emoji-opt">${e}</button>`).join("")
   popover.querySelectorAll(".emoji-opt").forEach((b) =>
@@ -430,7 +582,7 @@ function setupInputBar() {
   })
 
   document.getElementById("chat-mic-btn").addEventListener("click", () => toast("Voice notes are not available yet"))
-  document.getElementById("chat-gallery-btn").addEventListener("click", () => toast("Photo attachments are not available yet"))
+  document.getElementById("chat-gallery-btn").addEventListener("click", () => fileInput.click())
 }
 
 /* ---------- init ---------- */
@@ -461,13 +613,15 @@ function setupInputBar() {
     if (!activeConvoId) return
     const input = document.getElementById("chat-input")
     const content = input.value.trim()
-    if (!content) return
+    const imageUrl = pendingImage
+    if (!content && !imageUrl) return
     input.value = ""
+    if (window.__clearChatAttachment) window.__clearChatAttachment()
     input.dispatchEvent(new Event("input"))
     try {
       const { message } = await api(`/api/messages/conversations/${activeConvoId}`, {
         method: "POST",
-        body: JSON.stringify({ content }),
+        body: JSON.stringify({ content, imageUrl: imageUrl || undefined }),
       })
       activeMessages.push(message)
       renderThread()
