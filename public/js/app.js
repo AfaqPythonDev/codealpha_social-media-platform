@@ -131,25 +131,26 @@ function renderNavbar(user) {
           <button class="more-item" id="nav-logout" role="menuitem">${NAV_ICONS.logout} Log out</button>
         </div>
       </div>
-      <!-- Search slide-out panel -->
-      <div class="search-panel hidden" id="search-panel">
-        <h3 class="search-panel-title">Search</h3>
-        <div class="search-wrap search-wrap-panel">
-          <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-          <input type="text" class="search-input" id="nav-search" placeholder="Search" autocomplete="off" />
-          <button class="search-clear hidden" id="nav-search-clear" aria-label="Clear search">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-          </button>
-        </div>
-        <div class="search-tabs hidden" id="search-tabs" role="tablist">
-          <button class="search-tab active" data-tab="top" role="tab" aria-selected="true">Top</button>
-          <button class="search-tab" data-tab="accounts" role="tab" aria-selected="false">Accounts</button>
-          <button class="search-tab" data-tab="tags" role="tab" aria-selected="false">Tags</button>
-          <button class="search-tab" data-tab="places" role="tab" aria-selected="false">Places</button>
-        </div>
-        <div class="search-body" id="search-body"></div>
-      </div>
     </aside>
+
+    <!-- Search slide-out panel (outside side-nav so it also works on mobile, where the sidebar is display:none) -->
+    <div class="search-panel hidden" id="search-panel">
+      <h3 class="search-panel-title">Search</h3>
+      <div class="search-wrap search-wrap-panel">
+        <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+        <input type="text" class="search-input" id="nav-search" placeholder="Search" autocomplete="off" />
+        <button class="search-clear hidden" id="nav-search-clear" aria-label="Clear search">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="search-tabs hidden" id="search-tabs" role="tablist">
+        <button class="search-tab active" data-tab="top" role="tab" aria-selected="true">Top</button>
+        <button class="search-tab" data-tab="accounts" role="tab" aria-selected="false">Accounts</button>
+        <button class="search-tab" data-tab="tags" role="tab" aria-selected="false">Tags</button>
+        <button class="search-tab" data-tab="places" role="tab" aria-selected="false">Places</button>
+      </div>
+      <div class="search-body" id="search-body"></div>
+    </div>
 
     <!-- Mobile top bar -->
     <header class="mobile-topbar">
