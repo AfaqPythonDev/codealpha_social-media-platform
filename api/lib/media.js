@@ -7,6 +7,10 @@ const EXT_BY_MIME = {
   "image/gif": "gif",
   "video/mp4": "mp4",
   "video/quicktime": "mov",
+  "video/webm": "webm",
+  "audio/webm": "weba",
+  "audio/mp4": "m4a",
+  "audio/mpeg": "mp3",
 }
 
 /**
