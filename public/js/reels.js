@@ -38,6 +38,7 @@ function reelItemHtml(reel, index) {
   return `
   <section class="reel-item" data-index="${index}" data-reel-id="${reel.id}" data-username="${escapeHtml(reel.username)}" aria-label="Reel by ${escapeHtml(reel.username)}">
     <div class="reel-frame">
+      <div class="reel-video-bg" ${reel.cover_url ? `style="background-image:url('${escapeHtml(reel.cover_url)}')"` : ""}></div>
       <video class="reel-video" playsinline loop preload="${index < 2 ? "auto" : "metadata"}" ${reel.cover_url ? `poster="${escapeHtml(reel.cover_url)}"` : ""}></video>
       <div class="reel-loading hidden"><div class="spinner"></div></div>
       <div class="reel-overlay-layer"></div>
@@ -173,6 +174,34 @@ function setupReelPlayback(item, reel) {
   video.addEventListener("waiting", () => loading.classList.remove("hidden"))
   video.addEventListener("playing", () => loading.classList.add("hidden"))
   video.addEventListener("ended", () => engine.next())
+
+  // Fit mode: portrait clips fill the frame (cover); landscape/square clips
+  // are letterboxed (contain) over a blurred backdrop instead of crop-zooming.
+  video.addEventListener("loadedmetadata", () => {
+    const w = video.videoWidth
+    const h = video.videoHeight
+    if (!w || !h) return
+    const frame = item.querySelector(".reel-frame")
+    frame.classList.toggle("fit-contain", w / h > 0.68) // 9:16 = 0.5625
+  })
+  // Fill the letterbox backdrop from the first decoded frame when there's no cover image
+  video.addEventListener(
+    "loadeddata",
+    () => {
+      const bg = item.querySelector(".reel-video-bg")
+      if (!bg || bg.style.backgroundImage) return
+      try {
+        const canvas = document.createElement("canvas")
+        canvas.width = 64
+        canvas.height = Math.max(1, Math.round((64 * video.videoHeight) / (video.videoWidth || 1)))
+        canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height)
+        bg.style.backgroundImage = `url('${canvas.toDataURL("image/jpeg", 0.6)}')`
+      } catch {
+        /* cross-origin frame: keep the plain dark backdrop */
+      }
+    },
+    { once: true },
+  )
 
   video.addEventListener("timeupdate", () => {
     const clip = clips[engine.clipIndex]
