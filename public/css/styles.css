@@ -2223,6 +2223,39 @@ body.search-panel-open main { opacity: 0.45; transition: opacity 0.25s ease; poi
 .req-decline, .unblock-btn, .unmute-btn, .cf-remove { color: var(--muted); }
 .cf-badge { font-size: 11px; color: var(--success); font-weight: 700; }
 
+/* ============ Create chooser (Post or Reel) ============ */
+.cp-choose-modal {
+  width: 100%;
+  max-width: 380px;
+  padding: 0;
+  overflow: hidden;
+}
+.cp-choose-body {
+  display: flex;
+  gap: 12px;
+  padding: 20px;
+}
+.cp-choose-btn {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 24px 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  color: var(--fg);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.cp-choose-btn:hover {
+  background: var(--bg-hover, rgba(128, 128, 128, 0.08));
+  border-color: var(--accent);
+}
+
 /* ============ Create Post wizard ============ */
 .cp-modal {
   width: 100%;

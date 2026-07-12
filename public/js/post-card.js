@@ -103,12 +103,16 @@ function wirePostCard(el, { onRemoved } = {}) {
       },
       { threshold: 0.5 }
     )
+    const isReel = el.dataset.reel === "1"
     videos.forEach((vid) => {
       observer.observe(vid)
       vid.addEventListener("click", (e) => {
         e.stopPropagation()
-        vid.muted = !vid.muted
+        // Per Reels spec: clicking a reel's video in the feed opens the Reels page
+        if (isReel) window.location.href = `/reels/${postId}`
+        else vid.muted = !vid.muted
       })
+      if (isReel) vid.style.cursor = "pointer"
     })
   }
 

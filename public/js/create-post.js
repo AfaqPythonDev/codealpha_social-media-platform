@@ -149,8 +149,40 @@ function cpFileToDataUrl(file) {
 /* ---------- modal shell ---------- */
 
 function openCreateModal() {
-  cpState = cpFreshState()
-  cpRenderShell()
+  // Entry chooser: Post or Reel (per Reels spec, Create offers both)
+  document.getElementById("modal-backdrop")?.remove()
+  const backdrop = document.createElement("div")
+  backdrop.className = "modal-backdrop"
+  backdrop.id = "modal-backdrop"
+  backdrop.innerHTML = `
+    <div class="modal cp-choose-modal" role="dialog" aria-modal="true" aria-label="Create">
+      <div class="cp-header"><h3 class="cp-title">Create</h3><button class="modal-close cp-close" aria-label="Close">&times;</button></div>
+      <div class="cp-choose-body">
+        <button class="cp-choose-btn" data-choice="post">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" width="26" height="26"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.5-3.5a2 2 0 0 0-2.83 0L6 20"/></svg>
+          <span>Post</span>
+        </button>
+        <button class="cp-choose-btn" data-choice="reel">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" width="26" height="26"><rect x="2" y="2" width="20" height="20" rx="5"/><path d="M2 8h20"/><path d="m7.5 2 3 6"/><path d="m14 2 3 6"/><path d="m10.5 12.5 4.5 2.75-4.5 2.75z" fill="currentColor"/></svg>
+          <span>Reel</span>
+        </button>
+      </div>
+    </div>`
+  document.body.appendChild(backdrop)
+  const close = () => backdrop.remove()
+  backdrop.addEventListener("click", (e) => { if (e.target === backdrop) close() })
+  backdrop.querySelector(".cp-close").addEventListener("click", close)
+  backdrop.querySelector('[data-choice="post"]').addEventListener("click", () => {
+    close()
+    cpState = cpFreshState()
+    cpRenderShell()
+  })
+  backdrop.querySelector('[data-choice="reel"]').addEventListener("click", () => {
+    close()
+    // On the Reels page open the creator directly; elsewhere navigate with the create flag
+    if (typeof openReelCreator === "function") openReelCreator()
+    else window.location.href = "/reels?create=1"
+  })
 }
 
 function cpRenderShell() {
