@@ -263,7 +263,9 @@ router.get("/:id(\\d+)/comments", requireAuth, async (req, res) => {
   try {
     const id = Number(req.params.id)
     const comments = await sql`
-      SELECT c.id, c.content, c.created_at, u.id AS user_id, u.username, u.avatar_url
+      SELECT c.id, c.content, c.created_at, c.parent_comment_id, u.id AS user_id, u.username, u.avatar_url,
+        (SELECT COUNT(*)::int FROM comment_likes cl WHERE cl.comment_id = c.id) AS like_count,
+        EXISTS(SELECT 1 FROM comment_likes cl WHERE cl.comment_id = c.id AND cl.user_id = ${req.user.id}) AS liked_by_me
       FROM comments c JOIN users u ON u.id = c.user_id
       WHERE c.post_id = ${id}
         AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = ${req.user.id} AND b.blocked_id = u.id) OR (b.blocker_id = u.id AND b.blocked_id = ${req.user.id}))
@@ -280,7 +282,7 @@ router.get("/:id(\\d+)/comments", requireAuth, async (req, res) => {
 router.post("/:id(\\d+)/comments", requireAuth, async (req, res) => {
   try {
     const id = Number(req.params.id)
-    const { content } = req.body || {}
+    const { content, parentCommentId } = req.body || {}
     if (!content?.trim()) return res.status(400).json({ error: "Comment cannot be empty" })
     if (content.length > 1000) return res.status(400).json({ error: "Comment is too long" })
 
@@ -288,10 +290,17 @@ router.post("/:id(\\d+)/comments", requireAuth, async (req, res) => {
     if (post.length === 0) return res.status(404).json({ error: "Reel not found" })
     if (!post[0].comments_enabled) return res.status(403).json({ error: "Comments are turned off for this Reel" })
 
+    // Validate reply parent belongs to the same reel
+    let parentId = null
+    if (parentCommentId) {
+      const parent = await sql`SELECT id FROM comments WHERE id = ${Number(parentCommentId)} AND post_id = ${id}`
+      if (parent.length > 0) parentId = parent[0].id
+    }
+
     const rows = await sql`
-      INSERT INTO comments (post_id, user_id, content)
-      VALUES (${id}, ${req.user.id}, ${content.trim()})
-      RETURNING id, content, created_at
+      INSERT INTO comments (post_id, user_id, content, parent_comment_id)
+      VALUES (${id}, ${req.user.id}, ${content.trim()}, ${parentId})
+      RETURNING id, content, created_at, parent_comment_id
     `
     if (post[0].user_id !== req.user.id) {
       const prefs = await sql`SELECT notif_prefs FROM users WHERE id = ${post[0].user_id}`
@@ -305,6 +314,30 @@ router.post("/:id(\\d+)/comments", requireAuth, async (req, res) => {
   } catch (err) {
     console.error("[v0] Reel add comment error:", err)
     res.status(500).json({ error: "Failed to add comment" })
+  }
+})
+
+// POST /api/reels/comments/:commentId/like — toggle a like on a comment
+router.post("/comments/:commentId(\\d+)/like", requireAuth, async (req, res) => {
+  try {
+    const commentId = Number(req.params.commentId)
+    const comment = await sql`SELECT id, user_id FROM comments WHERE id = ${commentId}`
+    if (comment.length === 0) return res.status(404).json({ error: "Comment not found" })
+
+    const existing = await sql`SELECT 1 FROM comment_likes WHERE comment_id = ${commentId} AND user_id = ${req.user.id}`
+    let liked
+    if (existing.length > 0) {
+      await sql`DELETE FROM comment_likes WHERE comment_id = ${commentId} AND user_id = ${req.user.id}`
+      liked = false
+    } else {
+      await sql`INSERT INTO comment_likes (comment_id, user_id) VALUES (${commentId}, ${req.user.id}) ON CONFLICT DO NOTHING`
+      liked = true
+    }
+    const count = await sql`SELECT COUNT(*)::int AS c FROM comment_likes WHERE comment_id = ${commentId}`
+    res.json({ liked, likeCount: count[0].c })
+  } catch (err) {
+    console.error("[v0] Comment like error:", err)
+    res.status(500).json({ error: "Failed to update comment like" })
   }
 })
 

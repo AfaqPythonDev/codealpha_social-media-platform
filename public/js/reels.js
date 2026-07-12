@@ -366,24 +366,66 @@ async function openReelComments(item) {
   panel._close = close
 
   const list = panel.querySelector(".reels-comments-list")
+  let replyTo = null // { id, username }
+
+  const commentRowHtml = (c, isReply) => `
+    <div class="reels-comment-row ${isReply ? "is-reply" : ""}" data-comment-id="${c.id}" data-username="${escapeHtml(c.username)}">
+      ${avatarHtml(c, "sm")}
+      <div style="flex:1;min-width:0">
+        <a class="username" href="/profile/${escapeHtml(c.username)}">${escapeHtml(c.username)}</a>
+        <span>${richCaption(c.content)}</span>
+        <div class="reels-comment-meta">
+          <span class="time">${timeAgo(c.created_at)}</span>
+          <button class="reels-comment-reply">Reply</button>
+        </div>
+      </div>
+      <button class="reels-comment-like ${c.liked_by_me ? "liked" : ""}" aria-label="${c.liked_by_me ? "Unlike comment" : "Like comment"}">
+        ${c.liked_by_me ? RI.heartFilled : RI.heartOutline}<span>${c.like_count > 0 ? formatPostCount(c.like_count) : ""}</span>
+      </button>
+    </div>`
+
   const renderList = (comments) => {
     if (comments.length === 0) {
       list.innerHTML = '<div class="reels-comment-empty">No comments yet. Be the first!</div>'
       return
     }
-    list.innerHTML = comments
-      .map(
-        (c) => `
-      <div class="reels-comment-row">
-        ${avatarHtml(c, "sm")}
-        <div style="flex:1;min-width:0">
-          <a class="username" href="/profile/${escapeHtml(c.username)}">${escapeHtml(c.username)}</a>
-          <span>${richCaption(c.content)}</span>
-          <div class="time">${timeAgo(c.created_at)}</div>
-        </div>
-      </div>`,
-      )
+    // Thread: top-level comments each followed by their replies
+    const topLevel = comments.filter((c) => !c.parent_comment_id)
+    const repliesByParent = {}
+    comments.filter((c) => c.parent_comment_id).forEach((c) => {
+      ;(repliesByParent[c.parent_comment_id] ||= []).push(c)
+    })
+    list.innerHTML = topLevel
+      .map((c) => commentRowHtml(c, false) + (repliesByParent[c.id] || []).map((r) => commentRowHtml(r, true)).join(""))
       .join("")
+
+    // Per-comment like toggles
+    list.querySelectorAll(".reels-comment-like").forEach((btn) =>
+      btn.addEventListener("click", async () => {
+        const row = btn.closest(".reels-comment-row")
+        try {
+          const data = await api(`/api/reels/comments/${row.dataset.commentId}/like`, { method: "POST" })
+          btn.classList.toggle("liked", data.liked)
+          btn.innerHTML = (data.liked ? RI.heartFilled : RI.heartOutline) + `<span>${data.likeCount > 0 ? formatPostCount(data.likeCount) : ""}</span>`
+          btn.setAttribute("aria-label", data.liked ? "Unlike comment" : "Like comment")
+        } catch (err) {
+          toast(err.message, true)
+        }
+      }),
+    )
+
+    // Reply links prefill the input and set the reply target
+    list.querySelectorAll(".reels-comment-reply").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const row = btn.closest(".reels-comment-row")
+        replyTo = { id: Number(row.dataset.commentId), username: row.dataset.username }
+        const input = panel.querySelector(".reels-comment-input")
+        input.value = `@${replyTo.username} `
+        input.placeholder = `Replying to @${replyTo.username}...`
+        panel.querySelector(".reels-comment-send").classList.add("active")
+        input.focus()
+      }),
+    )
   }
 
   try {
@@ -397,13 +439,24 @@ async function openReelComments(item) {
   const form = panel.querySelector(".reels-comment-form")
   const input = panel.querySelector(".reels-comment-input")
   const send = panel.querySelector(".reels-comment-send")
-  input.addEventListener("input", () => send.classList.toggle("active", input.value.trim().length > 0))
+  input.addEventListener("input", () => {
+    send.classList.toggle("active", input.value.trim().length > 0)
+    if (replyTo && !input.value.startsWith(`@${replyTo.username}`)) {
+      replyTo = null
+      input.placeholder = "Add a comment..."
+    }
+  })
   form.addEventListener("submit", async (e) => {
     e.preventDefault()
     const content = input.value.trim()
     if (!content) return
     try {
-      await api(`/api/reels/${reel.id}/comments`, { method: "POST", body: JSON.stringify({ content }) })
+      await api(`/api/reels/${reel.id}/comments`, {
+        method: "POST",
+        body: JSON.stringify({ content, parentCommentId: replyTo?.id || null }),
+      })
+      replyTo = null
+      input.placeholder = "Add a comment..."
       input.value = ""
       send.classList.remove("active")
       const { comments } = await api(`/api/reels/${reel.id}/comments`)
@@ -505,6 +558,17 @@ function setupObserver() {
     else window.location.href = "/"
   })
   document.getElementById("reels-create-btn").addEventListener("click", () => openReelCreator())
+
+  // Entry points: /reels?create=1 (from Create modal or Audio Page "Use this audio")
+  const entryParams = new URLSearchParams(window.location.search)
+  if (entryParams.get("create") === "1") {
+    openReelCreator({
+      audioId: entryParams.get("audio"),
+      audioTitle: entryParams.get("audioTitle"),
+      audioArtist: entryParams.get("audioArtist"),
+    })
+    history.replaceState(null, "", "/reels")
+  }
 
   document.addEventListener("keydown", (e) => {
     const panel = document.getElementById("reels-comments")
