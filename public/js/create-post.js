@@ -8,7 +8,35 @@
 const CP_MAX_FILES = 10
 const CP_MAX_IMAGE_MB = 12
 const CP_MAX_VIDEO_MB = 20
-const CP_ACCEPTED = ["image/jpeg", "image/png", "video/mp4", "video/quicktime"]
+const CP_ACCEPTED_IMAGES = ["image/jpeg", "image/png", "image/webp"]
+// Android phones commonly produce 3gpp, webm, matroska, or an EMPTY file.type
+const CP_ACCEPTED_VIDEOS = [
+  "video/mp4",
+  "video/quicktime",
+  "video/webm",
+  "video/3gpp",
+  "video/3gpp2",
+  "video/x-matroska",
+  "video/x-m4v",
+]
+const CP_IMAGE_EXTS = [".jpg", ".jpeg", ".png", ".webp"]
+const CP_VIDEO_EXTS = [".mp4", ".mov", ".webm", ".3gp", ".3g2", ".mkv", ".m4v"]
+
+/* Classify a file as "image" | "video" | null using MIME type,
+   falling back to the file extension when the MIME type is empty/generic. */
+function cpClassifyFile(file) {
+  const type = (file.type || "").toLowerCase()
+  if (CP_ACCEPTED_IMAGES.includes(type)) return "image"
+  if (CP_ACCEPTED_VIDEOS.includes(type) || type.startsWith("video/")) return "video"
+  if (type.startsWith("image/")) return "image"
+  // Empty or generic MIME (e.g. application/octet-stream) — check extension
+  if (!type || type === "application/octet-stream") {
+    const name = (file.name || "").toLowerCase()
+    if (CP_IMAGE_EXTS.some((ext) => name.endsWith(ext))) return "image"
+    if (CP_VIDEO_EXTS.some((ext) => name.endsWith(ext))) return "video"
+  }
+  return null
+}
 
 const CP_FILTERS = [
   { id: "normal", name: "Normal", css: "" },
@@ -236,16 +264,18 @@ function cpValidateFiles(fileList) {
     errors.push(`You can add up to ${CP_MAX_FILES} files per post. Only the first ${room} will be used.`)
   }
   for (const file of files.slice(0, room)) {
-    const isVideo = file.type.startsWith("video/")
-    if (!CP_ACCEPTED.includes(file.type)) {
-      errors.push(`"${file.name}": unsupported format. Use JPG, PNG, MP4 or MOV.`)
+    const kind = cpClassifyFile(file)
+    if (!kind) {
+      errors.push(`"${file.name}": unsupported format. Use JPG, PNG, WEBP, MP4, MOV, 3GP, WEBM or MKV.`)
       continue
     }
+    const isVideo = kind === "video"
     const maxMb = isVideo ? CP_MAX_VIDEO_MB : CP_MAX_IMAGE_MB
     if (file.size > maxMb * 1024 * 1024) {
       errors.push(`"${file.name}" is too large (max ${maxMb}MB for ${isVideo ? "videos" : "photos"}).`)
       continue
     }
+    file._cpKind = kind
     accepted.push(file)
   }
   return { errors, accepted }
@@ -258,7 +288,7 @@ async function cpAddFiles(fileList, errEl) {
     errEl.classList.toggle("hidden", errors.length === 0)
   }
   for (const file of accepted) {
-    const kind = file.type.startsWith("video/") ? "video" : "image"
+    const kind = file._cpKind || cpClassifyFile(file) || (file.type.startsWith("video/") ? "video" : "image")
     // Copy the file into memory immediately. On mobile browsers (especially
     // Android Chrome), picker-provided Files are read lazily and the underlying
     // access can expire, which makes blob URLs go dead on later re-renders
@@ -309,7 +339,7 @@ function cpRenderStep1(body) {
       </svg>
       <p class="cp-drop-text">Drag photos and videos here</p>
       <button class="btn btn-primary cp-pick">Select from computer</button>
-      <input type="file" class="cp-file-input hidden" accept=".jpg,.jpeg,.png,.mp4,.mov,image/jpeg,image/png,video/mp4,video/quicktime" multiple />
+      <input type="file" class="cp-file-input hidden" accept="image/*,video/*,.jpg,.jpeg,.png,.webp,.mp4,.mov,.3gp,.3g2,.webm,.mkv,.m4v" multiple />
       <p class="cp-error hidden" role="alert"></p>
       ${cpState.files.length ? `<p class="cp-selected-note">${cpState.files.length} file(s) selected</p>` : ""}
     </div>`
@@ -384,7 +414,7 @@ function cpRenderStep2(body) {
               <button class="cp-thumb-x" data-i="${i}" aria-label="Remove">&times;</button>
             </div>`).join("")}
           ${cpState.files.length < CP_MAX_FILES ? '<button class="cp-thumb-add" aria-label="Add more">+</button>' : ""}
-          <input type="file" class="cp-file-input hidden" accept=".jpg,.jpeg,.png,.mp4,.mov,image/jpeg,image/png,video/mp4,video/quicktime" multiple />
+          <input type="file" class="cp-file-input hidden" accept="image/*,video/*,.jpg,.jpeg,.png,.webp,.mp4,.mov,.3gp,.3g2,.webm,.mkv,.m4v" multiple />
         </div>
       </div>
       <div class="cp-tools-col">

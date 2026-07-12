@@ -218,7 +218,13 @@ router.post("/", requireAuth, async (req, res) => {
       for (const item of images) {
         const url = typeof item === "string" ? item : item?.dataUrl
         if (typeof url !== "string" || url.length === 0) continue
-        if (!/^(data:(image\/(jpeg|png|webp)|video\/(mp4|quicktime));base64,|https?:\/\/)/.test(url)) {
+        // Accept common phone camera formats: Android often produces 3gpp, webm,
+        // matroska, an empty MIME (data:;base64,) or application/octet-stream
+        if (
+          !/^(data:(image\/(jpeg|png|webp)|video\/(mp4|quicktime|webm|3gpp2?|x-matroska|x-m4v|ogg)|application\/octet-stream)?;base64,|https?:\/\/)/.test(
+            url
+          )
+        ) {
           return res.status(400).json({ error: "Unsupported media format" })
         }
         const maxChars = url.startsWith("data:video/") ? MAX_VIDEO_CHARS : MAX_IMAGE_CHARS
