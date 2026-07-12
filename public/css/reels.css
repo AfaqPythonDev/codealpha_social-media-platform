@@ -45,25 +45,6 @@
 .reels-back svg { width: 22px; height: 22px; }
 @media (max-width: 767px) { .reels-back { display: flex; } }
 
-.reels-create-btn {
-  position: fixed;
-  top: 16px;
-  right: 16px;
-  z-index: 80;
-  width: 42px;
-  height: 42px;
-  border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  background: rgba(255, 255, 255, 0.1);
-  color: #fff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: background 0.15s ease;
-}
-.reels-create-btn:hover { background: rgba(255, 255, 255, 0.22); }
-.reels-create-btn svg { width: 22px; height: 22px; }
-
 /* ---------- vertical snap scroller ---------- */
 .reels-scroller {
   height: 100dvh;
