@@ -8,6 +8,14 @@ const EXT_BY_MIME = {
   "video/mp4": "mp4",
   "video/quicktime": "mov",
   "video/webm": "webm",
+  // Android camera formats
+  "video/3gpp": "3gp",
+  "video/3gpp2": "3g2",
+  "video/x-matroska": "mkv",
+  "video/x-m4v": "m4v",
+  "video/ogg": "ogv",
+  // Android often reports an empty/generic MIME type for videos
+  "application/octet-stream": "bin",
   "audio/webm": "weba",
   "audio/mp4": "m4a",
   "audio/mpeg": "mp3",
@@ -21,10 +29,11 @@ const EXT_BY_MIME = {
 export async function storeMediaIfDataUrl(url, prefix = "media") {
   if (typeof url !== "string" || !url.startsWith("data:")) return url
 
-  const match = url.match(/^data:([a-z]+\/[a-z0-9.+-]+);base64,(.+)$/i)
+  // MIME part is optional: Android can produce "data:;base64,..." (empty type)
+  const match = url.match(/^data:([a-z]+\/[a-z0-9.+-]+)?;base64,(.+)$/i)
   if (!match) throw new Error("Invalid data URL")
 
-  const mime = match[1].toLowerCase()
+  const mime = (match[1] || "application/octet-stream").toLowerCase()
   const ext = EXT_BY_MIME[mime]
   if (!ext) throw new Error("Unsupported media type")
 
