@@ -526,7 +526,6 @@ function setupObserver() {
     if (document.referrer && new URL(document.referrer).origin === window.location.origin) history.back()
     else window.location.href = "/"
   })
-  document.getElementById("reels-create-btn").addEventListener("click", () => openReelCreator())
 
   document.addEventListener("keydown", (e) => {
     const panel = document.getElementById("reels-comments")
@@ -573,7 +572,7 @@ function setupObserver() {
       <section class="reel-item"><div class="reel-frame"><div class="reel-unavailable">
         ${RI.video}
         <h3>No Reels yet</h3>
-        <p>Be the first &mdash; tap the + button to create a Reel.</p>
+        <p>Check back soon for new Reels.</p>
       </div></div></section>`
   }
 })()
