@@ -218,16 +218,22 @@ router.post("/", requireAuth, async (req, res) => {
       for (const item of images) {
         const url = typeof item === "string" ? item : item?.dataUrl
         if (typeof url !== "string" || url.length === 0) continue
-        // Accept common phone camera formats: Android often produces 3gpp, webm,
-        // matroska, an empty MIME (data:;base64,) or application/octet-stream
+        // Accept:
+        // - data URLs with any image/video/audio MIME, an empty MIME
+        //   (Android often produces "data:;base64,") or application/octet-stream
+        // - absolute http(s) URLs (external media)
+        // - our own media proxy path ("/api/media?u=..." returned by client
+        //   Blob uploads for videos)
         if (
-          !/^(data:(image\/(jpeg|png|webp)|video\/(mp4|quicktime|webm|3gpp2?|x-matroska|x-m4v|ogg)|application\/octet-stream)?;base64,|https?:\/\/)/.test(
+          !/^(data:((image|video|audio)\/[a-z0-9.+-]+|application\/octet-stream)?;base64,|https?:\/\/|\/api\/media\?)/i.test(
             url
           )
         ) {
           return res.status(400).json({ error: "Unsupported media format" })
         }
-        const maxChars = url.startsWith("data:video/") ? MAX_VIDEO_CHARS : MAX_IMAGE_CHARS
+        // Only strictly-image data URLs get the small image cap; anything else
+        // (video, audio, empty/generic MIME) may be a large video.
+        const maxChars = url.startsWith("data:image/") ? MAX_IMAGE_CHARS : MAX_VIDEO_CHARS
         if (url.length > maxChars) {
           return res.status(400).json({ error: "A file is too large after processing. Try a smaller file." })
         }
