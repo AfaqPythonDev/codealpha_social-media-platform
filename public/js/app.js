@@ -22,7 +22,15 @@ async function api(path, options = {}) {
  * which is why videos must never be sent as base64 JSON to the API.
  */
 async function uploadMediaToBlob(fileOrBlob, prefix = "media", onProgress) {
-  const { upload } = await import("https://esm.sh/@vercel/blob@2.6.1/client")
+  // Load the Blob SDK from our own domain (bundled locally) so a slow or
+  // blocked third-party CDN can never hang the share flow. Fall back to
+  // esm.sh only if the local file is somehow missing.
+  let upload
+  try {
+    ;({ upload } = await import("/js/vendor/vercel-blob-client.js"))
+  } catch {
+    ;({ upload } = await import("https://esm.sh/@vercel/blob@2.6.1/client"))
+  }
   const mime = (fileOrBlob.type || "application/octet-stream").toLowerCase()
   const extMap = {
     "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif",
