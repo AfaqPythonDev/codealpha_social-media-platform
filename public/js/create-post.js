@@ -769,16 +769,24 @@ async function cpShare() {
   try {
     // Process each media file (crop + filter baked in for images)
     const images = []
+    const perFile = 55 / cpState.files.length
     for (let i = 0; i < cpState.files.length; i++) {
       const entry = cpState.files[i]
+      const base = 15 + i * perFile
       if (entry.kind === "image") {
         images.push(cpExportImage(entry))
       } else {
         // Videos are too large for a JSON body (4.5MB serverless limit):
         // upload straight to Blob storage and send only the URL.
-        images.push(await uploadMediaToBlob(entry.file, "posts"))
+        // Report real byte-level progress so the bar doesn't look frozen
+        // during long uploads on slow connections.
+        images.push(
+          await uploadMediaToBlob(entry.file, "posts", (percentage) => {
+            bar.style.width = Math.round(base + (percentage / 100) * perFile) + "%"
+          }),
+        )
       }
-      bar.style.width = 15 + Math.round(((i + 1) / cpState.files.length) * 55) + "%"
+      bar.style.width = Math.round(base + perFile) + "%"
     }
 
     bar.style.width = "75%"
