@@ -2245,7 +2245,21 @@ body.search-panel-open main { opacity: 0.45; transition: opacity 0.25s ease; poi
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
 }
-.cp-header h3 { font-size: 16px; font-weight: 700; margin: 0; }
+.cp-header h3 {
+  font-size: 16px;
+  font-weight: 700;
+  margin: 0;
+  /* The back / Next ("Sharing...") / close buttons are absolutely positioned
+     on the sides of the header. Cap the centered title's width so it can
+     never extend underneath them on narrow screens, and ellipsize instead. */
+  max-width: calc(100% - 250px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 480px) {
+  .cp-header h3 { font-size: 15px; max-width: calc(100% - 230px); }
+}
 .cp-back {
   position: absolute;
   left: 12px;
