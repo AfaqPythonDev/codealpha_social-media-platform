@@ -75,23 +75,40 @@
 .reel-frame {
   position: relative;
   width: 100%;
-  height: 100%;
+  /* height derives from the 9:16 aspect ratio so the frame is never
+     stretched to fill unusually tall viewports */
+  height: auto;
   max-height: calc(100dvh - 48px);
   aspect-ratio: 9 / 16;
   background: #000;
   border-radius: 12px;
   overflow: hidden;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
 }
 @media (max-width: 767px) {
-  .reel-frame { max-height: none; border-radius: 0; aspect-ratio: auto; }
+  .reel-frame { height: 100%; max-height: none; border-radius: 0; aspect-ratio: auto; box-shadow: none; }
 }
 
 .reel-video {
+  position: relative;
   width: 100%;
   height: 100%;
   object-fit: cover;
   display: block;
+  z-index: 2;
 }
+/* Landscape / square clips: letterbox instead of extreme crop-zoom */
+.reel-frame.fit-contain .reel-video { object-fit: contain; }
+/* Blurred, scaled backdrop (from the poster) fills the letterbox bands */
+.reel-video-bg {
+  position: absolute;
+  inset: -24px;
+  background: #000 center/cover no-repeat;
+  filter: blur(28px) brightness(0.45);
+  z-index: 1;
+  display: none;
+}
+.reel-frame.fit-contain .reel-video-bg { display: block; }
 
 .reel-loading {
   position: absolute;
@@ -162,13 +179,16 @@
 /* ---------- right-side icon stack ---------- */
 .reel-actions {
   position: absolute;
-  right: 10px;
+  right: 12px;
   bottom: 24px;
   z-index: 8;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 16px;
+  gap: 18px;
+}
+@media (max-width: 767px) {
+  .reel-actions { bottom: calc(24px + env(safe-area-inset-bottom)); }
 }
 .reel-action {
   display: flex;
@@ -213,14 +233,17 @@
 .reel-meta {
   position: absolute;
   left: 0;
-  right: 56px;
+  right: 60px;
   bottom: 0;
   z-index: 5;
-  padding: 48px 14px 18px;
-  background: linear-gradient(transparent, rgba(0, 0, 0, 0.65));
+  padding: 56px 16px 18px;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.72));
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 8px;
+}
+@media (max-width: 767px) {
+  .reel-meta { padding-bottom: calc(18px + env(safe-area-inset-bottom)); }
 }
 .reel-meta-user {
   display: flex;
