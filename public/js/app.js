@@ -87,6 +87,8 @@ const NAV_ICONS = {
   home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>',
   search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>',
   explore: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>',
+  reels:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="20" rx="5"/><path d="M2 8h20"/><path d="m7.5 2 3 6"/><path d="m14 2 3 6"/><path d="m10.5 12.5 4.5 2.75-4.5 2.75z" fill="currentColor"/></svg>',
   messages: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>',
   notifications: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>',
   create: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="4"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>',
@@ -113,6 +115,7 @@ function renderNavbar(user) {
         <a href="/" class="side-item${active("/")}" title="Home">${NAV_ICONS.home}<span class="side-label">Home</span></a>
         <button class="side-item" id="nav-search-btn" title="Search">${NAV_ICONS.search}<span class="side-label">Search</span></button>
         <a href="/explore" class="side-item${active("/explore")}" title="Explore">${NAV_ICONS.explore}<span class="side-label">Explore</span></a>
+        <a href="/reels" class="side-item${active("/reels")}" title="Reels">${NAV_ICONS.reels}<span class="side-label">Reels</span></a>
         <a href="/messages" class="side-item${active("/messages")}" title="Messages">
           <span class="side-icon-wrap">${NAV_ICONS.messages}<span class="nav-badge hidden" id="msg-badge"></span></span>
           <span class="side-label">Messages</span></a>
@@ -170,6 +173,7 @@ function renderNavbar(user) {
       <a href="/" class="tab-item${active("/")}" aria-label="Home">${NAV_ICONS.home}</a>
       <button class="tab-item" id="m-nav-search" aria-label="Search">${NAV_ICONS.search}</button>
       <button class="tab-item tab-create" id="m-nav-create" aria-label="Create post">${NAV_ICONS.create}</button>
+      <a href="/reels" class="tab-item${active("/reels")}" aria-label="Reels">${NAV_ICONS.reels}</a>
       <a href="/explore" class="tab-item${active("/explore")}" aria-label="Explore">${NAV_ICONS.explore}</a>
       <a href="${profileHref}" class="tab-item${active(profileHref)}" aria-label="My profile">${avatarHtml(user, "sm")}</a>
     </nav>`

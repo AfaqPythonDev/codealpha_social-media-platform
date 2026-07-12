@@ -468,7 +468,13 @@ function renderGrid(posts, empty, opts = {}) {
     )
     .join("")
   grid.querySelectorAll("[data-post]").forEach((tile) => {
-    tile.addEventListener("click", () => openPostModal(Number(tile.dataset.post)))
+    tile.addEventListener("click", () => {
+      if (opts.reels) {
+        window.location.href = `/reels/${tile.dataset.post}`
+      } else {
+        openPostModal(Number(tile.dataset.post))
+      }
+    })
   })
 }
 
