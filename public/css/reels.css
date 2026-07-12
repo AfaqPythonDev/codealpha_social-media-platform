@@ -391,7 +391,34 @@
 }
 .reels-comment-row { display: flex; gap: 10px; font-size: 13.5px; }
 .reels-comment-row .username { font-weight: 700; margin-right: 6px; color: var(--reels-fg); }
-.reels-comment-row .time { font-size: 11px; color: var(--reels-muted); margin-top: 2px; }
+.reels-comment-row .time { font-size: 11px; color: var(--reels-muted); }
+.reels-comment-row.is-reply { margin-left: 38px; }
+.reels-comment-meta { display: flex; align-items: center; gap: 12px; margin-top: 2px; }
+.reels-comment-reply {
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--reels-muted);
+  cursor: pointer;
+}
+.reels-comment-reply:hover { color: var(--reels-fg); }
+.reels-comment-like {
+  background: none;
+  border: none;
+  padding: 2px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  color: var(--reels-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  font-size: 11px;
+}
+.reels-comment-like svg { width: 14px; height: 14px; }
+.reels-comment-like.liked { color: #ff3040; }
 .reels-comment-empty { color: var(--reels-muted); text-align: center; margin-top: 32px; font-size: 14px; }
 .reels-comment-form {
   display: flex;
@@ -591,15 +618,20 @@
   z-index: 3;
 }
 .rc-no-camera {
+  position: absolute;
+  inset: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: 14px;
   color: var(--reels-muted);
   text-align: center;
   padding: 24px;
   font-size: 14px;
+  z-index: 2;
 }
+.rc-no-camera svg { width: 48px; height: 48px; flex-shrink: 0; }
 .rc-countdown {
   position: absolute;
   inset: 0;
