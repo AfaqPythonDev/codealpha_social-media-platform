@@ -4,7 +4,12 @@
   --reels-surface: #16161a;
   --reels-fg: #f5f5f7;
   --reels-muted: #a3a3ad;
-  --reels-frame-w: min(400px, calc((100dvh - 48px) * 9 / 16));
+  /* svh (small viewport height) = the area that is ALWAYS visible on mobile,
+     even with the browser URL bar / gesture bar showing. Using dvh here made
+     the layout taller than the visible screen on Android Chrome, pushing the
+     video off-center and clipping the caption. */
+  --reels-vh: 100svh;
+  --reels-frame-w: min(400px, calc((var(--reels-vh) - 48px) * 9 / 16));
 }
 
 .reels-body {
@@ -21,7 +26,7 @@
 
 .reels-main {
   position: relative;
-  height: 100dvh;
+  height: var(--reels-vh);
   display: flex;
   justify-content: center;
   align-items: stretch;
@@ -47,7 +52,7 @@
 
 /* ---------- vertical snap scroller ---------- */
 .reels-scroller {
-  height: 100dvh;
+  height: var(--reels-vh);
   width: var(--reels-frame-w);
   overflow-y: scroll;
   scroll-snap-type: y mandatory;
@@ -58,11 +63,11 @@
 @media (max-width: 767px) {
   .reels-scroller { width: 100vw; }
 }
-.reels-spinner { margin: 45dvh auto 0; }
+.reels-spinner { margin: 45svh auto 0; }
 
 .reel-item {
   position: relative;
-  height: 100dvh;
+  height: var(--reels-vh);
   scroll-snap-align: start;
   scroll-snap-stop: always;
   display: flex;
@@ -78,7 +83,7 @@
   /* height derives from the 9:16 aspect ratio so the frame is never
      stretched to fill unusually tall viewports */
   height: auto;
-  max-height: calc(100dvh - 48px);
+  max-height: calc(var(--reels-vh) - 48px);
   aspect-ratio: 9 / 16;
   background: #000;
   border-radius: 12px;
@@ -188,7 +193,7 @@
   gap: 18px;
 }
 @media (max-width: 767px) {
-  .reel-actions { bottom: calc(24px + env(safe-area-inset-bottom)); }
+  .reel-actions { bottom: calc(36px + env(safe-area-inset-bottom)); }
 }
 .reel-action {
   display: flex;
@@ -243,7 +248,9 @@
   gap: 8px;
 }
 @media (max-width: 767px) {
-  .reel-meta { padding-bottom: calc(18px + env(safe-area-inset-bottom)); }
+  /* Extra clearance keeps the caption fully visible above the Android
+     gesture bar / browser bottom UI */
+  .reel-meta { padding-bottom: calc(32px + env(safe-area-inset-bottom)); }
 }
 .reel-meta-user {
   display: flex;
