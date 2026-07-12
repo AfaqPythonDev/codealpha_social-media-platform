@@ -16,10 +16,17 @@ function richCaption(text) {
     .replace(/@([a-zA-Z0-9_.]{3,30})/g, '<a class="username" href="/profile/$1">@$1</a>')
 }
 
+/* Feed display frame (media frame spec): the card frame matches the ratio
+   chosen at upload. 'original'/legacy posts measure the media's natural size
+   and clamp between 4:5 (max-tall) and 16:9 (max-wide). Media always renders
+   with object-fit: cover — center-cropped, never stretched or letterboxed. */
+const POST_RATIO_CLASS = { "1:1": "ar-1-1", "4:5": "ar-4-5", "16:9": "ar-16-9" }
+
 /* Media block: single image/video or multi-image carousel */
 function postMediaHtml(post) {
   const media = post.images?.length ? post.images : post.image_url ? [post.image_url] : []
   if (media.length === 0) return ""
+  const ratioClass = POST_RATIO_CLASS[post.aspect_ratio] || "ar-auto"
   const alt = post.alt_text || `Post by ${post.username}`
   const isVideo = (url) => url.startsWith("data:video") || /\.(mp4|webm|mov)(\?|$)/i.test(url)
   const slide = (url, i) =>
@@ -28,7 +35,7 @@ function postMediaHtml(post) {
       : `<img src="${escapeHtml(url)}" alt="${escapeHtml(alt)}" loading="lazy" class="carousel-slide ${i === 0 ? "active" : ""}" data-slide="${i}" onerror="this.closest('.post-image-wrap').style.display='none'" />`
   const hasVideo = media.some(isVideo)
   return `
-    <div class="post-image-wrap ${media.length > 1 ? "is-carousel" : ""}">
+    <div class="post-image-wrap ${ratioClass} ${media.length > 1 ? "is-carousel" : ""}">
       ${media.map(slide).join("")}
       ${hasVideo ? `<button class="post-sound-btn" aria-label="Toggle sound"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg></button>` : ""}
       ${post.is_reel ? `<a href="/reels/${post.id}" class="feed-reel-badge" aria-label="Watch as reel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><rect x="2" y="2" width="20" height="20" rx="5"/><path d="M2 8h20"/><path d="m7.5 2 3 6"/><path d="m14 2 3 6"/><path d="m10.5 12.5 4.5 2.75-4.5 2.75z" fill="currentColor"/></svg> Reel</a>` : ""}
@@ -89,6 +96,28 @@ function wirePostCard(el, { onRemoved } = {}) {
 
   // Record view for insights
   api(`/api/posts/${postId}/view`, { method: "POST" }).catch(() => {})
+
+  // 'Original'/legacy posts: size the frame from the first media's natural
+  // ratio, clamped to the feed limits (4:5 max-tall, 16:9 max-wide). The
+  // frame ratio is set once from slide 0 so carousel slides share one frame.
+  const autoWrap = el.querySelector(".post-image-wrap.ar-auto")
+  if (autoWrap) {
+    const clampRatio = (w, h) => {
+      if (!w || !h) return
+      const r = Math.min(16 / 9, Math.max(4 / 5, w / h))
+      autoWrap.style.aspectRatio = `${r}`
+    }
+    const first = autoWrap.querySelector('.carousel-slide[data-slide="0"], img, video')
+    if (first) {
+      if (first.tagName === "VIDEO") {
+        if (first.videoWidth) clampRatio(first.videoWidth, first.videoHeight)
+        else first.addEventListener("loadedmetadata", () => clampRatio(first.videoWidth, first.videoHeight), { once: true })
+      } else {
+        if (first.complete && first.naturalWidth) clampRatio(first.naturalWidth, first.naturalHeight)
+        else first.addEventListener("load", () => clampRatio(first.naturalWidth, first.naturalHeight), { once: true })
+      }
+    }
+  }
 
   // Smooth video playback: autoplay when visible, pause off-screen, click toggles sound
   const videos = el.querySelectorAll(".post-video")
