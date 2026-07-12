@@ -7,7 +7,7 @@
 
 const CP_MAX_FILES = 10
 const CP_MAX_IMAGE_MB = 12
-const CP_MAX_VIDEO_MB = 8
+const CP_MAX_VIDEO_MB = 20
 const CP_ACCEPTED_IMAGES = ["image/jpeg", "image/png", "image/webp"]
 // Android phones commonly produce 3gpp, webm, matroska, or an EMPTY file.type
 const CP_ACCEPTED_VIDEOS = [
@@ -165,15 +165,6 @@ function cpExportImage(entry) {
   return canvas.toDataURL("image/jpeg", 0.85)
 }
 
-function cpFileToDataUrl(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(reader.result)
-    reader.onerror = () => reject(new Error("Could not read file"))
-    reader.readAsDataURL(file)
-  })
-}
-
 /* ---------- modal shell ---------- */
 
 function openCreateModal() {
@@ -297,9 +288,24 @@ async function cpAddFiles(fileList, errEl) {
     errEl.classList.toggle("hidden", errors.length === 0)
   }
   for (const file of accepted) {
-    const kind = file._cpKind || (file.type.startsWith("video/") ? "video" : "image")
-    const src = URL.createObjectURL(file)
-    const entry = { file, kind, src, img: null }
+    const kind = file._cpKind || cpClassifyFile(file) || (file.type.startsWith("video/") ? "video" : "image")
+    // Copy the file into memory immediately. On mobile browsers (especially
+    // Android Chrome), picker-provided Files are read lazily and the underlying
+    // access can expire, which makes blob URLs go dead on later re-renders
+    // (e.g. the final "Create new post" step showing an unreadable video).
+    let stableBlob = file
+    try {
+      const buf = await file.arrayBuffer()
+      stableBlob = new Blob([buf], { type: file.type })
+    } catch {
+      if (errEl) {
+        errEl.textContent = `Could not read "${file.name}". Please try selecting it again.`
+        errEl.classList.remove("hidden")
+      }
+      continue
+    }
+    const src = URL.createObjectURL(stableBlob)
+    const entry = { file: stableBlob, kind, src, img: null }
     if (kind === "image") {
       entry.img = await new Promise((resolve, reject) => {
         const img = new Image()
@@ -793,14 +799,24 @@ async function cpShare() {
   try {
     // Process each media file (crop + filter baked in for images)
     const images = []
+    const perFile = 55 / cpState.files.length
     for (let i = 0; i < cpState.files.length; i++) {
       const entry = cpState.files[i]
+      const base = 15 + i * perFile
       if (entry.kind === "image") {
         images.push(cpExportImage(entry))
       } else {
-        images.push(await cpFileToDataUrl(entry.file))
+        // Videos are too large for a JSON body (4.5MB serverless limit):
+        // upload straight to Blob storage and send only the URL.
+        // Report real byte-level progress so the bar doesn't look frozen
+        // during long uploads on slow connections.
+        images.push(
+          await uploadMediaToBlob(entry.file, "posts", (percentage) => {
+            bar.style.width = Math.round(base + (percentage / 100) * perFile) + "%"
+          }),
+        )
       }
-      bar.style.width = 15 + Math.round(((i + 1) / cpState.files.length) * 55) + "%"
+      bar.style.width = Math.round(base + perFile) + "%"
     }
 
     bar.style.width = "75%"

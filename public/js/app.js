@@ -16,6 +16,49 @@ async function api(path, options = {}) {
   return data
 }
 
+/**
+ * Upload a File/Blob directly from the browser to Vercel Blob storage and
+ * return its public URL. Bypasses the 4.5MB serverless request body limit,
+ * which is why videos must never be sent as base64 JSON to the API.
+ */
+async function uploadMediaToBlob(fileOrBlob, prefix = "media", onProgress) {
+  // Load the Blob SDK from our own domain (bundled locally) so a slow or
+  // blocked third-party CDN can never hang the share flow. Fall back to
+  // esm.sh only if the local file is somehow missing.
+  let upload
+  try {
+    ;({ upload } = await import("/js/vendor/vercel-blob-client.js"))
+  } catch {
+    ;({ upload } = await import("https://esm.sh/@vercel/blob@2.6.1/client"))
+  }
+  const mime = (fileOrBlob.type || "application/octet-stream").toLowerCase()
+  const extMap = {
+    "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif",
+    "video/mp4": "mp4", "video/quicktime": "mov", "video/webm": "webm",
+    "audio/webm": "weba", "audio/mp4": "m4a", "audio/mpeg": "mp3",
+  }
+  const ext = extMap[mime] || (mime.split("/")[1] || "bin").replace(/[^a-z0-9]/g, "")
+  const name = `${prefix}/${Date.now()}-${Math.random().toString(36).slice(2, 10)}.${ext}`
+  // The connected Blob store is PRIVATE: uploading with access "public" is
+  // rejected by the server, which is what made sharing hang forever.
+  const blob = await upload(name, fileOrBlob, {
+    access: "private",
+    handleUploadUrl: "/api/upload",
+    contentType: mime,
+    multipart: fileOrBlob.size > 5 * 1024 * 1024,
+    onUploadProgress: onProgress ? ({ percentage }) => onProgress(percentage) : undefined,
+  })
+  // Private blob URLs 403 when used directly in <img>/<video> tags, so we
+  // store/serve them through our authenticated media proxy instead.
+  return "/api/media?u=" + encodeURIComponent(blob.url)
+}
+
+/** Convert a base64 data URL into a Blob (for uploading recorded media). */
+async function dataUrlToBlob(dataUrl) {
+  const res = await fetch(dataUrl)
+  return res.blob()
+}
+
 function toast(message, isError = false) {
   let wrap = document.querySelector(".toast-wrap")
   if (!wrap) {
@@ -87,6 +130,8 @@ const NAV_ICONS = {
   home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>',
   search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>',
   explore: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>',
+  reels:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="20" rx="5"/><path d="M2 8h20"/><path d="m7.5 2 3 6"/><path d="m14 2 3 6"/><path d="m10.5 12.5 4.5 2.75-4.5 2.75z" fill="currentColor"/></svg>',
   messages: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>',
   notifications: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>',
   create: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="4"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>',
@@ -113,6 +158,7 @@ function renderNavbar(user) {
         <a href="/" class="side-item${active("/")}" title="Home">${NAV_ICONS.home}<span class="side-label">Home</span></a>
         <button class="side-item" id="nav-search-btn" title="Search">${NAV_ICONS.search}<span class="side-label">Search</span></button>
         <a href="/explore" class="side-item${active("/explore")}" title="Explore">${NAV_ICONS.explore}<span class="side-label">Explore</span></a>
+        <a href="/reels" class="side-item${active("/reels")}" title="Reels">${NAV_ICONS.reels}<span class="side-label">Reels</span></a>
         <a href="/messages" class="side-item${active("/messages")}" title="Messages">
           <span class="side-icon-wrap">${NAV_ICONS.messages}<span class="nav-badge hidden" id="msg-badge"></span></span>
           <span class="side-label">Messages</span></a>
@@ -131,16 +177,26 @@ function renderNavbar(user) {
           <button class="more-item" id="nav-logout" role="menuitem">${NAV_ICONS.logout} Log out</button>
         </div>
       </div>
-      <!-- Search slide-out panel -->
-      <div class="search-panel hidden" id="search-panel">
-        <h3 class="search-panel-title">Search</h3>
-        <div class="search-wrap">
-          <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-          <input type="text" class="search-input" id="nav-search" placeholder="Search" autocomplete="off" />
-          <div class="search-results hidden" id="search-results"></div>
-        </div>
-      </div>
     </aside>
+
+    <!-- Search slide-out panel (outside side-nav so it also works on mobile, where the sidebar is display:none) -->
+    <div class="search-panel hidden" id="search-panel">
+      <h3 class="search-panel-title">Search</h3>
+      <div class="search-wrap search-wrap-panel">
+        <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+        <input type="text" class="search-input" id="nav-search" placeholder="Search" autocomplete="off" />
+        <button class="search-clear hidden" id="nav-search-clear" aria-label="Clear search">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="search-tabs hidden" id="search-tabs" role="tablist">
+        <button class="search-tab active" data-tab="top" role="tab" aria-selected="true">Top</button>
+        <button class="search-tab" data-tab="accounts" role="tab" aria-selected="false">Accounts</button>
+        <button class="search-tab" data-tab="tags" role="tab" aria-selected="false">Tags</button>
+        <button class="search-tab" data-tab="places" role="tab" aria-selected="false">Places</button>
+      </div>
+      <div class="search-body" id="search-body"></div>
+    </div>
 
     <!-- Mobile top bar -->
     <header class="mobile-topbar">
@@ -160,6 +216,7 @@ function renderNavbar(user) {
       <a href="/" class="tab-item${active("/")}" aria-label="Home">${NAV_ICONS.home}</a>
       <button class="tab-item" id="m-nav-search" aria-label="Search">${NAV_ICONS.search}</button>
       <button class="tab-item tab-create" id="m-nav-create" aria-label="Create post">${NAV_ICONS.create}</button>
+      <a href="/reels" class="tab-item${active("/reels")}" aria-label="Reels">${NAV_ICONS.reels}</a>
       <a href="/explore" class="tab-item${active("/explore")}" aria-label="Explore">${NAV_ICONS.explore}</a>
       <a href="${profileHref}" class="tab-item${active(profileHref)}" aria-label="My profile">${avatarHtml(user, "sm")}</a>
     </nav>`
@@ -187,28 +244,40 @@ function renderNavbar(user) {
 
   /* Search slide-out panel */
   const searchBtn = document.getElementById("nav-search-btn")
+  const mSearchBtn = document.getElementById("m-nav-search")
   const searchPanel = document.getElementById("search-panel")
+  const closeSearchPanel = () => {
+    searchPanel.classList.add("hidden")
+    document.getElementById("side-nav").classList.remove("search-open")
+    document.body.classList.remove("search-panel-open")
+  }
   const toggleSearch = (e) => {
     if (e) e.stopPropagation()
     const wasHidden = searchPanel.classList.contains("hidden")
     searchPanel.classList.toggle("hidden")
     document.getElementById("side-nav").classList.toggle("search-open", wasHidden)
-    if (wasHidden) setTimeout(() => document.getElementById("nav-search").focus(), 60)
+    document.body.classList.toggle("search-panel-open", wasHidden)
+    if (wasHidden) {
+      setTimeout(() => document.getElementById("nav-search").focus(), 60)
+      if (typeof window.refreshSearchPanel === "function") window.refreshSearchPanel()
+    }
   }
   searchBtn.addEventListener("click", toggleSearch)
-  document.getElementById("m-nav-search").addEventListener("click", toggleSearch)
+  mSearchBtn.addEventListener("click", toggleSearch)
   document.addEventListener("click", (e) => {
-    if (!searchPanel.classList.contains("hidden") && !searchPanel.contains(e.target) && e.target !== searchBtn && !searchBtn.contains(e.target)) {
-      searchPanel.classList.add("hidden")
-      document.getElementById("side-nav").classList.remove("search-open")
+    if (
+      !searchPanel.classList.contains("hidden") &&
+      !searchPanel.contains(e.target) &&
+      !searchBtn.contains(e.target) &&
+      !mSearchBtn.contains(e.target)
+    ) {
+      closeSearchPanel()
     }
   })
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !searchPanel.classList.contains("hidden")) {
-      searchPanel.classList.add("hidden")
-      document.getElementById("side-nav").classList.remove("search-open")
-    }
+    if (e.key === "Escape" && !searchPanel.classList.contains("hidden")) closeSearchPanel()
   })
+  window.closeSearchPanel = closeSearchPanel
 
   setupSearch()
   refreshNotifBadge()
@@ -246,44 +315,211 @@ async function refreshNotifBadge() {
   } catch {}
 }
 
+/* ============ Search panel (recent history + live tabbed results) ============ */
+
+const SEARCH_ICONS = {
+  hash: '<span class="search-symbol-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/><line x1="10" y1="3" x2="8" y2="21"/><line x1="16" y1="3" x2="14" y2="21"/></svg></span>',
+  pin: '<span class="search-symbol-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg></span>',
+  x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
+}
+
+function formatPostCount(n) {
+  if (n >= 1000000) return (n / 1000000).toFixed(1).replace(/\.0$/, "") + "M"
+  if (n >= 1000) return (n / 1000).toFixed(1).replace(/\.0$/, "") + "K"
+  return String(n)
+}
+
 function setupSearch() {
   const input = document.getElementById("nav-search")
-  const results = document.getElementById("search-results")
-  if (!input || !results) return
+  const body = document.getElementById("search-body")
+  const tabsEl = document.getElementById("search-tabs")
+  const clearBtn = document.getElementById("nav-search-clear")
+  if (!input || !body || !tabsEl) return
+
   let timer
+  let activeTab = "top"
+  let lastQuery = ""
+  let requestSeq = 0
+
+  const accountRowHtml = (u, opts = {}) => `
+    <button class="search-row" data-type="account" data-id="${u.id}" data-username="${escapeHtml(u.username)}"${opts.historyId ? ` data-history-id="${opts.historyId}"` : ""}>
+      ${avatarHtml(u, "sm")}
+      <div class="search-row-text">
+        <div class="search-row-title">${escapeHtml(u.username)}${u.follows_you ? '<span class="follows-you-tag">Follows you</span>' : ""}</div>
+        <div class="search-row-sub">${escapeHtml(u.full_name || "")}</div>
+      </div>
+      ${opts.removable ? `<span class="search-row-remove" role="button" aria-label="Remove from recent">${SEARCH_ICONS.x}</span>` : ""}
+    </button>`
+
+  const tagRowHtml = (t, opts = {}) => `
+    <button class="search-row" data-type="hashtag" data-tag="${escapeHtml(t.tag)}"${opts.historyId ? ` data-history-id="${opts.historyId}"` : ""}>
+      ${SEARCH_ICONS.hash}
+      <div class="search-row-text">
+        <div class="search-row-title">#${escapeHtml(t.tag)}</div>
+        <div class="search-row-sub">${t.post_count !== undefined ? formatPostCount(t.post_count) + (t.post_count === 1 ? " post" : " posts") : "Hashtag"}</div>
+      </div>
+      ${opts.removable ? `<span class="search-row-remove" role="button" aria-label="Remove from recent">${SEARCH_ICONS.x}</span>` : ""}
+    </button>`
+
+  const placeRowHtml = (p, opts = {}) => `
+    <button class="search-row" data-type="place" data-place="${escapeHtml(p.name)}"${opts.historyId ? ` data-history-id="${opts.historyId}"` : ""}>
+      ${SEARCH_ICONS.pin}
+      <div class="search-row-text">
+        <div class="search-row-title">${escapeHtml(p.name)}</div>
+        <div class="search-row-sub">${p.post_count !== undefined ? formatPostCount(p.post_count) + (p.post_count === 1 ? " post" : " posts") : "Place"}</div>
+      </div>
+      ${opts.removable ? `<span class="search-row-remove" role="button" aria-label="Remove from recent">${SEARCH_ICONS.x}</span>` : ""}
+    </button>`
+
+  /* ----- recent history (shown when input is empty) ----- */
+  async function loadRecent() {
+    tabsEl.classList.add("hidden")
+    body.innerHTML = '<div class="spinner"></div>'
+    try {
+      const { items } = await api("/api/search-history")
+      if (items.length > 0) {
+        body.innerHTML = `
+          <div class="search-section-head"><span>Recent</span><button class="search-link-btn" id="search-clear-all">Clear all</button></div>
+          ${items
+            .map((it) => {
+              if (it.query_type === "account")
+                return accountRowHtml(
+                  { id: it.target_id, username: it.username, full_name: it.full_name, avatar_url: it.avatar_url },
+                  { removable: true, historyId: it.id },
+                )
+              if (it.query_type === "hashtag") return tagRowHtml({ tag: it.target_text }, { removable: true, historyId: it.id })
+              return placeRowHtml({ name: it.target_text }, { removable: true, historyId: it.id })
+            })
+            .join("")}`
+        document.getElementById("search-clear-all").addEventListener("click", async (e) => {
+          e.stopPropagation()
+          try {
+            await api("/api/search-history", { method: "DELETE" })
+            loadRecent()
+          } catch {}
+        })
+        return
+      }
+      // No history — fall back to suggested accounts
+      const { users } = await api("/api/users/suggestions").catch(() => ({ users: [] }))
+      if (users && users.length > 0) {
+        body.innerHTML =
+          '<div class="search-section-head"><span>Suggested</span></div>' + users.map((u) => accountRowHtml(u)).join("")
+      } else {
+        body.innerHTML = '<div class="search-empty">No recent searches</div>'
+      }
+    } catch {
+      body.innerHTML = '<div class="search-empty">No recent searches</div>'
+    }
+  }
+
+  /* ----- live results (shown while typing) ----- */
+  async function runSearch() {
+    const q = lastQuery
+    if (!q) return
+    const seq = ++requestSeq
+    tabsEl.classList.remove("hidden")
+    try {
+      const data = await api(`/api/search?q=${encodeURIComponent(q)}&type=${activeTab}`)
+      if (seq !== requestSeq || input.value.trim() !== q) return // stale response
+      const users = data.users || []
+      const hashtags = data.hashtags || []
+      const places = data.places || []
+      if (users.length === 0 && hashtags.length === 0 && places.length === 0) {
+        body.innerHTML = `<div class="search-empty">No results found for &ldquo;${escapeHtml(q)}&rdquo;</div>`
+        return
+      }
+      body.innerHTML =
+        users.map((u) => accountRowHtml(u)).join("") +
+        hashtags.map((t) => tagRowHtml(t)).join("") +
+        places.map((p) => placeRowHtml(p)).join("")
+    } catch {
+      if (seq === requestSeq) body.innerHTML = '<div class="search-empty">Search failed. Try again.</div>'
+    }
+  }
+
+  /* ----- events ----- */
   input.addEventListener("input", () => {
     clearTimeout(timer)
     const q = input.value.trim()
+    clearBtn.classList.toggle("hidden", q.length === 0)
     if (!q) {
-      results.classList.add("hidden")
+      lastQuery = ""
+      requestSeq++
+      loadRecent()
       return
     }
-    timer = setTimeout(async () => {
-      try {
-        const { users } = await api("/api/users/search?q=" + encodeURIComponent(q))
-        if (users.length === 0) {
-          results.innerHTML = '<div class="search-result-item" style="color:var(--muted)">No users found</div>'
-        } else {
-          results.innerHTML = users
-            .map(
-              (u) => `
-            <a href="/profile/${escapeHtml(u.username)}" class="search-result-item">
-              ${avatarHtml(u, "sm")}
-              <div>
-                <div style="font-weight:600;font-size:14px">${escapeHtml(u.username)}</div>
-                <div style="font-size:12px;color:var(--muted)">${escapeHtml(u.full_name)}</div>
-              </div>
-            </a>`
-            )
-            .join("")
-        }
-        results.classList.remove("hidden")
-      } catch {}
-    }, 300)
+    lastQuery = q
+    timer = setTimeout(runSearch, 250)
   })
-  document.addEventListener("click", (e) => {
-    if (!e.target.closest(".search-wrap")) results.classList.add("hidden")
+
+  clearBtn.addEventListener("click", (e) => {
+    e.stopPropagation()
+    input.value = ""
+    clearBtn.classList.add("hidden")
+    lastQuery = ""
+    requestSeq++
+    loadRecent()
+    input.focus()
   })
+
+  tabsEl.addEventListener("click", (e) => {
+    const tab = e.target.closest(".search-tab")
+    if (!tab) return
+    e.stopPropagation()
+    activeTab = tab.dataset.tab
+    tabsEl.querySelectorAll(".search-tab").forEach((t) => {
+      t.classList.toggle("active", t === tab)
+      t.setAttribute("aria-selected", String(t === tab))
+    })
+    runSearch()
+  })
+
+  // Result clicks: record history, close panel, navigate
+  body.addEventListener("click", async (e) => {
+    const removeBtn = e.target.closest(".search-row-remove")
+    if (removeBtn) {
+      // Remove a single recent item without closing the panel
+      e.stopPropagation()
+      e.preventDefault()
+      const row = removeBtn.closest(".search-row")
+      const historyId = row?.dataset.historyId
+      if (historyId) {
+        row.remove()
+        try {
+          await api(`/api/search-history/${historyId}`, { method: "DELETE" })
+        } catch {}
+        if (!body.querySelector(".search-row")) loadRecent()
+      }
+      return
+    }
+    const row = e.target.closest(".search-row")
+    if (!row) return
+    e.stopPropagation()
+    const type = row.dataset.type
+    let payload
+    let href
+    if (type === "account") {
+      payload = { queryType: "account", targetId: Number(row.dataset.id) }
+      href = `/profile/${encodeURIComponent(row.dataset.username)}`
+    } else if (type === "hashtag") {
+      payload = { queryType: "hashtag", targetText: row.dataset.tag }
+      href = `/hashtag/${encodeURIComponent(row.dataset.tag)}`
+    } else {
+      payload = { queryType: "place", targetText: row.dataset.place }
+      href = `/location/${encodeURIComponent(row.dataset.place)}`
+    }
+    try {
+      await api("/api/search-history", { method: "POST", body: JSON.stringify(payload) })
+    } catch {}
+    if (typeof window.closeSearchPanel === "function") window.closeSearchPanel()
+    window.location.href = href
+  })
+
+  // Refresh recent list every time the panel is opened
+  window.refreshSearchPanel = () => {
+    if (!input.value.trim()) loadRecent()
+  }
 }
 
 /* ============ Modals ============ */

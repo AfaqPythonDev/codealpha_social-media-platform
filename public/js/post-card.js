@@ -21,13 +21,17 @@ function postMediaHtml(post) {
   const media = post.images?.length ? post.images : post.image_url ? [post.image_url] : []
   if (media.length === 0) return ""
   const alt = post.alt_text || `Post by ${post.username}`
+  const isVideo = (url) => url.startsWith("data:video") || /\.(mp4|webm|mov)(\?|$)/i.test(url)
   const slide = (url, i) =>
-    url.startsWith("data:video")
-      ? `<video src="${escapeHtml(url)}" controls muted playsinline class="carousel-slide ${i === 0 ? "active" : ""}" data-slide="${i}"></video>`
+    isVideo(url)
+      ? `<video src="${escapeHtml(url)}" muted loop playsinline preload="metadata" class="carousel-slide post-video ${post.is_reel ? "reel-click-target" : ""} ${i === 0 ? "active" : ""}" data-slide="${i}"></video>`
       : `<img src="${escapeHtml(url)}" alt="${escapeHtml(alt)}" loading="lazy" class="carousel-slide ${i === 0 ? "active" : ""}" data-slide="${i}" onerror="this.closest('.post-image-wrap').style.display='none'" />`
+  const hasVideo = media.some(isVideo)
   return `
     <div class="post-image-wrap ${media.length > 1 ? "is-carousel" : ""}">
       ${media.map(slide).join("")}
+      ${hasVideo ? `<button class="post-sound-btn" aria-label="Toggle sound"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg></button>` : ""}
+      ${post.is_reel ? `<a href="/reels/${post.id}" class="feed-reel-badge" aria-label="Watch as reel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><rect x="2" y="2" width="20" height="20" rx="5"/><path d="M2 8h20"/><path d="m7.5 2 3 6"/><path d="m14 2 3 6"/><path d="m10.5 12.5 4.5 2.75-4.5 2.75z" fill="currentColor"/></svg> Reel</a>` : ""}
       ${media.length > 1 ? `
         <button class="carousel-arrow prev hidden" aria-label="Previous">&#8249;</button>
         <button class="carousel-arrow next" aria-label="Next">&#8250;</button>
@@ -40,7 +44,7 @@ function postMediaHtml(post) {
 function postCardHtml(post) {
   const isOwner = post.user_id === currentUser.id
   return `
-  <article class="card post-card anim-fade-up" data-post-id="${post.id}" data-username="${escapeHtml(post.username)}" data-owner="${isOwner}">
+  <article class="card post-card anim-fade-up" data-post-id="${post.id}" data-username="${escapeHtml(post.username)}" data-owner="${isOwner}" data-reel="${post.is_reel ? "1" : ""}">
     <div class="post-header">
       <a href="/profile/${escapeHtml(post.username)}" class="avatar-ring">${avatarHtml(post, "sm")}</a>
       <div style="flex:1;min-width:0">
@@ -86,6 +90,51 @@ function wirePostCard(el, { onRemoved } = {}) {
   // Record view for insights
   api(`/api/posts/${postId}/view`, { method: "POST" }).catch(() => {})
 
+  // Smooth video playback: autoplay when visible, pause off-screen, click toggles sound
+  const videos = el.querySelectorAll(".post-video")
+  if (videos.length) {
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          const vid = entry.target
+          if (entry.isIntersecting && vid.classList.contains("active")) {
+            vid.play().catch(() => {})
+          } else {
+            vid.pause()
+          }
+        })
+      },
+      { threshold: 0.5 }
+    )
+    const isReel = el.dataset.reel === "1"
+    videos.forEach((vid) => {
+      observer.observe(vid)
+      vid.addEventListener("click", (e) => {
+        e.stopPropagation()
+        if (isReel) {
+          // Clicking a Reel's video navigates to the dedicated Reels page.
+          // The feed's muted/preview state is left as-is so back-navigation restores it.
+          window.location.href = `/reels/${postId}`
+          return
+        }
+        vid.muted = !vid.muted
+      })
+    })
+    // Speaker button toggles sound without leaving the feed
+    const soundBtn = el.querySelector(".post-sound-btn")
+    if (soundBtn) {
+      const soundOn = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>'
+      const soundOff = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>'
+      soundBtn.addEventListener("click", (e) => {
+        e.stopPropagation()
+        const muted = !videos[0].muted
+        videos.forEach((v) => (v.muted = muted))
+        soundBtn.innerHTML = muted ? soundOff : soundOn
+        soundBtn.setAttribute("aria-label", muted ? "Unmute" : "Mute")
+      })
+    }
+  }
+
   // Carousel navigation
   const carousel = el.querySelector(".post-image-wrap.is-carousel")
   if (carousel) {
@@ -97,7 +146,10 @@ function wirePostCard(el, { onRemoved } = {}) {
     let idx = 0
     function goTo(i) {
       idx = Math.max(0, Math.min(slides.length - 1, i))
-      slides.forEach((s, si) => s.classList.toggle("active", si === idx))
+      slides.forEach((s, si) => {
+        s.classList.toggle("active", si === idx)
+        if (s.tagName === "VIDEO") si === idx ? s.play().catch(() => {}) : s.pause()
+      })
       dots.forEach((d, di) => d.classList.toggle("active", di === idx))
       prevBtn.classList.toggle("hidden", idx === 0)
       nextBtn.classList.toggle("hidden", idx === slides.length - 1)

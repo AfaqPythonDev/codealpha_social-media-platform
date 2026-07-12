@@ -2,6 +2,7 @@ import { Router } from "express"
 import bcrypt from "bcryptjs"
 import { sql } from "../lib/db.js"
 import { requireAuth } from "../lib/auth.js"
+import { storeMediaIfDataUrl } from "../lib/media.js"
 
 const router = Router()
 
@@ -197,12 +198,18 @@ router.put("/me", requireAuth, async (req, res) => {
       return res.status(400).json({ error: Object.values(errors)[0], fieldErrors: errors })
     }
 
+    // Upload base64 avatar to Blob storage so the DB only stores a small URL.
+    let newAvatar = req.user.avatar_url
+    if (avatarUrl !== undefined) {
+      newAvatar = await storeMediaIfDataUrl(avatarUrl, "avatars")
+    }
+
     const rows = await sql`
       UPDATE users SET
         username = ${newUsername},
         full_name = ${newName},
         bio = ${newBio},
-        avatar_url = ${avatarUrl !== undefined ? avatarUrl : req.user.avatar_url},
+        avatar_url = ${newAvatar},
         website = ${newWebsite},
         email = ${newEmail},
         gender = ${newGender},
@@ -454,7 +461,10 @@ router.get("/:username", requireAuth, async (req, res) => {
         sql`
           SELECT p.id, p.caption, p.image_url, p.location, p.created_at,
             (SELECT COUNT(*)::int FROM likes l WHERE l.post_id = p.id) AS like_count,
-            (SELECT COUNT(*)::int FROM comments c WHERE c.post_id = p.id) AS comment_count
+            (SELECT COUNT(*)::int FROM comments c WHERE c.post_id = p.id) AS comment_count,
+            (SELECT COUNT(*)::int FROM post_images pi WHERE pi.post_id = p.id) AS image_count,
+            (SELECT COUNT(*)::int FROM post_views v WHERE v.post_id = p.id) AS view_count,
+            (p.image_url ILIKE '%.mp4' OR p.image_url ILIKE '%.webm' OR p.image_url ILIKE '%.mov') AS is_video
           FROM posts p
           WHERE p.user_id = ${profile.id} AND p.is_archived = FALSE
           ORDER BY p.created_at DESC
@@ -593,11 +603,107 @@ router.post("/:username/close-friend", requireAuth, async (req, res) => {
   }
 })
 
+// ---------- profile tab grids (reels / tagged) ----------
+
+// Resolve a profile target and verify the viewer may see its content.
+// Returns { target } or { error: { status, message } }.
+async function resolveVisibleTarget(viewerId, rawUsername) {
+  const username = String(rawUsername || "").toLowerCase()
+  const rows = await sql`
+    SELECT id, is_private FROM users
+    WHERE username = ${username} AND is_banned = FALSE AND is_deactivated = FALSE
+  `
+  if (rows.length === 0) return { error: { status: 404, message: "User not found" } }
+  const target = rows[0]
+  const blocked = await sql`
+    SELECT 1 FROM blocks
+    WHERE (blocker_id = ${target.id} AND blocked_id = ${viewerId})
+       OR (blocker_id = ${viewerId} AND blocked_id = ${target.id})
+  `
+  if (blocked.length > 0) return { error: { status: 404, message: "User not found" } }
+  if (target.id !== viewerId && target.is_private) {
+    const follows = await sql`SELECT 1 FROM follows WHERE follower_id = ${viewerId} AND following_id = ${target.id}`
+    if (follows.length === 0) return { error: { status: 403, message: "This account is private" } }
+  }
+  return { target }
+}
+
+// Reels tab: this user's video posts
+router.get("/:username/reels", requireAuth, async (req, res) => {
+  try {
+    const { target, error } = await resolveVisibleTarget(req.user.id, req.params.username)
+    if (error) return res.status(error.status).json({ error: error.message })
+    const posts = await sql`
+      SELECT p.id, p.caption, p.image_url, p.location, p.created_at,
+        (SELECT COUNT(*)::int FROM likes l WHERE l.post_id = p.id) AS like_count,
+        (SELECT COUNT(*)::int FROM comments c WHERE c.post_id = p.id) AS comment_count,
+        (SELECT COUNT(*)::int FROM post_views v WHERE v.post_id = p.id) AS view_count,
+        0 AS image_count,
+        TRUE AS is_video
+      FROM posts p
+      WHERE p.user_id = ${target.id} AND p.is_archived = FALSE
+        AND (p.image_url ILIKE '%.mp4' OR p.image_url ILIKE '%.webm' OR p.image_url ILIKE '%.mov')
+      ORDER BY p.created_at DESC
+    `
+    res.json({ posts })
+  } catch (err) {
+    console.error("[v0] Reels tab error:", err)
+    res.status(500).json({ error: "Failed to load reels" })
+  }
+})
+
+// Tagged tab: posts (by others) in which this user is tagged
+router.get("/:username/tagged", requireAuth, async (req, res) => {
+  try {
+    const { target, error } = await resolveVisibleTarget(req.user.id, req.params.username)
+    if (error) return res.status(error.status).json({ error: error.message })
+    // Each tagged post must itself be visible to the viewer (author privacy + blocks)
+    const posts = await sql`
+      SELECT p.id, p.caption, p.image_url, p.location, p.created_at,
+        (SELECT COUNT(*)::int FROM likes l WHERE l.post_id = p.id) AS like_count,
+        (SELECT COUNT(*)::int FROM comments c WHERE c.post_id = p.id) AS comment_count,
+        (SELECT COUNT(*)::int FROM post_images pi WHERE pi.post_id = p.id) AS image_count,
+        (SELECT COUNT(*)::int FROM post_views v WHERE v.post_id = p.id) AS view_count,
+        (p.image_url ILIKE '%.mp4' OR p.image_url ILIKE '%.webm' OR p.image_url ILIKE '%.mov') AS is_video
+      FROM post_tags pt
+      JOIN posts p ON p.id = pt.post_id
+      JOIN users author ON author.id = p.user_id
+      WHERE pt.user_id = ${target.id}
+        AND p.is_archived = FALSE
+        AND author.is_banned = FALSE AND author.is_deactivated = FALSE
+        AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = ${req.user.id} AND b.blocked_id = author.id) OR (b.blocker_id = author.id AND b.blocked_id = ${req.user.id}))
+        AND (author.is_private = FALSE OR author.id = ${req.user.id} OR EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = ${req.user.id} AND f.following_id = author.id))
+      ORDER BY p.created_at DESC
+    `
+    res.json({ posts })
+  } catch (err) {
+    console.error("[v0] Tagged tab error:", err)
+    res.status(500).json({ error: "Failed to load tagged posts" })
+  }
+})
+
+// Remove one of MY followers (own profile only)
+router.delete("/me/followers/:username", requireAuth, async (req, res) => {
+  try {
+    const username = String(req.params.username || "").toLowerCase()
+    const rows = await sql`SELECT id FROM users WHERE username = ${username}`
+    if (rows.length === 0) return res.status(404).json({ error: "User not found" })
+    await sql`DELETE FROM follows WHERE follower_id = ${rows[0].id} AND following_id = ${req.user.id}`
+    const count = await sql`SELECT COUNT(*)::int AS c FROM follows WHERE following_id = ${req.user.id}`
+    res.json({ ok: true, followerCount: count[0].c })
+  } catch (err) {
+    console.error("[v0] Remove follower error:", err)
+    res.status(500).json({ error: "Failed to remove follower" })
+  }
+})
+
 // ---------- followers / following ----------
 
 router.get("/:username/followers", requireAuth, async (req, res) => {
   try {
     const username = req.params.username.toLowerCase()
+    const { error } = await resolveVisibleTarget(req.user.id, username)
+    if (error) return res.status(error.status).json({ error: error.message })
     const users = await sql`
       SELECT u.id, u.username, u.full_name, u.avatar_url,
         EXISTS(SELECT 1 FROM follows f2 WHERE f2.follower_id = ${req.user.id} AND f2.following_id = u.id) AS followed_by_me
@@ -616,6 +722,8 @@ router.get("/:username/followers", requireAuth, async (req, res) => {
 router.get("/:username/following", requireAuth, async (req, res) => {
   try {
     const username = req.params.username.toLowerCase()
+    const { error } = await resolveVisibleTarget(req.user.id, username)
+    if (error) return res.status(error.status).json({ error: error.message })
     const users = await sql`
       SELECT u.id, u.username, u.full_name, u.avatar_url,
         EXISTS(SELECT 1 FROM follows f2 WHERE f2.follower_id = ${req.user.id} AND f2.following_id = u.id) AS followed_by_me

@@ -1,6 +1,7 @@
 import { Router } from "express"
 import { sql } from "../lib/db.js"
 import { requireAuth } from "../lib/auth.js"
+import { storeMediaIfDataUrl } from "../lib/media.js"
 
 const router = Router()
 
@@ -38,7 +39,7 @@ async function syncTaggedUsers(postId, usernames, actorId) {
 // and (author public OR viewer follows author OR own post).
 const VISIBLE_SELECT = `
   SELECT
-    p.id, p.caption, p.image_url, p.location, p.created_at, p.updated_at, p.comments_enabled, p.is_archived, p.hide_likes, p.alt_text,
+    p.id, p.caption, p.image_url, p.location, p.created_at, p.updated_at, p.comments_enabled, p.is_archived, p.hide_likes, p.alt_text, p.is_reel,
     u.id AS user_id, u.username, u.full_name, u.avatar_url, u.is_private,
     COALESCE((SELECT ARRAY_AGG(pi.image_url ORDER BY pi.position) FROM post_images pi WHERE pi.post_id = p.id), '{}') AS images,
     (SELECT COUNT(*)::int FROM likes l WHERE l.post_id = p.id) AS like_count,
@@ -85,7 +86,8 @@ router.get("/", requireAuth, async (req, res) => {
     const posts = await visiblePosts(
       req.user.id,
       `AND (u.id = $1 OR EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = $1 AND f.following_id = u.id) OR u.is_private = FALSE)
-       AND NOT EXISTS (SELECT 1 FROM mutes m WHERE m.muter_id = $1 AND m.muted_id = u.id)`,
+       AND NOT EXISTS (SELECT 1 FROM mutes m WHERE m.muter_id = $1 AND m.muted_id = u.id)
+       AND (p.is_reel = FALSE OR p.reel_in_feed = TRUE)`,
     )
     res.json({ posts })
   } catch (err) {
@@ -110,15 +112,43 @@ router.get("/explore", requireAuth, async (req, res) => {
   }
 })
 
-// Hashtag feed
+// Hashtag feed (?sort=top|recent, default top)
 router.get("/hashtag/:tag", requireAuth, async (req, res) => {
   try {
-    const tag = req.params.tag.toLowerCase()
-    const posts = await visiblePosts(req.user.id, `AND EXISTS (SELECT 1 FROM post_hashtags h WHERE h.post_id = p.id AND h.tag = $2)`, [tag])
-    res.json({ posts, tag })
+    const tag = req.params.tag.toLowerCase().replace(/^#/, "")
+    const sort = req.query.sort === "recent" ? "recent" : "top"
+    const orderLimit =
+      sort === "top"
+        ? `ORDER BY (SELECT COUNT(*) FROM likes l WHERE l.post_id = p.id) + (SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id) DESC, p.created_at DESC LIMIT 60`
+        : `ORDER BY p.created_at DESC LIMIT 60`
+    const [posts, countRows] = await Promise.all([
+      visiblePosts(req.user.id, `AND EXISTS (SELECT 1 FROM post_hashtags h WHERE h.post_id = p.id AND h.tag = $2)`, [tag], orderLimit),
+      sql`SELECT COUNT(*)::int AS c FROM post_hashtags WHERE tag = ${tag}`,
+    ])
+    res.json({ posts, tag, postCount: countRows[0].c, sort })
   } catch (err) {
     console.error("[v0] Hashtag error:", err)
     res.status(500).json({ error: "Failed to load hashtag feed" })
+  }
+})
+
+// Location feed (?sort=top|recent, default top)
+router.get("/location/:name", requireAuth, async (req, res) => {
+  try {
+    const name = decodeURIComponent(req.params.name || "").trim()
+    if (!name) return res.status(400).json({ error: "Location is required" })
+    const sort = req.query.sort === "recent" ? "recent" : "top"
+    const orderLimit =
+      sort === "top"
+        ? `ORDER BY (SELECT COUNT(*) FROM likes l WHERE l.post_id = p.id) + (SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id) DESC, p.created_at DESC LIMIT 60`
+        : `ORDER BY p.created_at DESC LIMIT 60`
+    const posts = await visiblePosts(req.user.id, `AND LOWER(p.location) = LOWER($2)`, [name], orderLimit)
+    // Use the canonical casing from the first post if available
+    const displayName = posts.length > 0 ? posts[0].location : name
+    res.json({ posts, location: displayName, postCount: posts.length, sort })
+  } catch (err) {
+    console.error("[v0] Location error:", err)
+    res.status(500).json({ error: "Failed to load location feed" })
   }
 })
 
@@ -173,7 +203,8 @@ router.get("/:id(\\d+)", requireAuth, async (req, res) => {
 
 // ---------- CRUD ----------
 
-const MAX_MEDIA_CHARS = 4_000_000 // ~3MB binary per processed image/video (base64 data URL)
+const MAX_IMAGE_CHARS = 4_000_000 // ~3MB binary per processed image (base64 data URL)
+const MAX_VIDEO_CHARS = 28_500_000 // ~20MB binary per video (base64 data URL)
 
 router.post("/", requireAuth, async (req, res) => {
   try {
@@ -196,7 +227,8 @@ router.post("/", requireAuth, async (req, res) => {
         ) {
           return res.status(400).json({ error: "Unsupported media format" })
         }
-        if (url.length > MAX_MEDIA_CHARS) {
+        const maxChars = url.startsWith("data:video/") ? MAX_VIDEO_CHARS : MAX_IMAGE_CHARS
+        if (url.length > maxChars) {
           return res.status(400).json({ error: "A file is too large after processing. Try a smaller file." })
         }
         media.push(url)
@@ -212,6 +244,9 @@ router.post("/", requireAuth, async (req, res) => {
     if (caption && caption.length > 2200) {
       return res.status(400).json({ error: "Caption is too long (max 2200 chars)" })
     }
+
+    // Upload base64 media to Blob storage so the DB only stores small URLs.
+    media = await Promise.all(media.map((m) => storeMediaIfDataUrl(m, "posts")))
 
     const rows = await sql`
       INSERT INTO posts (user_id, caption, image_url, location, comments_enabled, hide_likes, alt_text)

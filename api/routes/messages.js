@@ -1,8 +1,29 @@
 import { Router } from "express"
 import { sql } from "../lib/db.js"
 import { requireAuth } from "../lib/auth.js"
+import { storeMediaIfDataUrl } from "../lib/media.js"
 
 const router = Router()
+
+// In-memory typing state: Map<conversationId, Map<userId, lastTypingTs>>
+const typingState = new Map()
+const TYPING_TTL_MS = 5000
+
+function setTyping(conversationId, userId) {
+  if (!typingState.has(conversationId)) typingState.set(conversationId, new Map())
+  typingState.get(conversationId).set(userId, Date.now())
+}
+
+function isSomeoneElseTyping(conversationId, userId) {
+  const convo = typingState.get(conversationId)
+  if (!convo) return false
+  const now = Date.now()
+  for (const [uid, ts] of convo) {
+    if (uid !== userId && now - ts < TYPING_TTL_MS) return true
+    if (now - ts >= TYPING_TTL_MS) convo.delete(uid)
+  }
+  return false
+}
 
 async function isParticipant(conversationId, userId) {
   const rows = await sql`SELECT id FROM conversation_participants WHERE conversation_id = ${conversationId} AND user_id = ${userId}`
@@ -13,9 +34,11 @@ async function isParticipant(conversationId, userId) {
 router.get("/conversations", requireAuth, async (req, res) => {
   try {
     const conversations = await sql`
-      SELECT c.id, c.is_group, c.name,
+      SELECT c.id, c.is_group, c.name, cp.muted,
         (SELECT m.content FROM messages m WHERE m.conversation_id = c.id ORDER BY m.created_at DESC LIMIT 1) AS last_message,
         (SELECT m.created_at FROM messages m WHERE m.conversation_id = c.id ORDER BY m.created_at DESC LIMIT 1) AS last_message_at,
+        (SELECT m.sender_id FROM messages m WHERE m.conversation_id = c.id ORDER BY m.created_at DESC LIMIT 1) AS last_message_sender_id,
+        (SELECT m.image_url IS NOT NULL FROM messages m WHERE m.conversation_id = c.id ORDER BY m.created_at DESC LIMIT 1) AS last_message_has_image,
         (SELECT COUNT(*)::int FROM messages m WHERE m.conversation_id = c.id AND m.created_at > cp.last_read_at AND m.sender_id <> ${req.user.id}) AS unread_count,
         COALESCE((
           SELECT JSON_AGG(JSON_BUILD_OBJECT('id', u.id, 'username', u.username, 'full_name', u.full_name, 'avatar_url', u.avatar_url))
@@ -116,7 +139,7 @@ router.get("/conversations/:id", requireAuth, async (req, res) => {
     if (!(await isParticipant(id, req.user.id))) return res.status(403).json({ error: "Not your conversation" })
     const after = Number(req.query.after) || 0
 
-    const [convo, messages] = await Promise.all([
+    const [convo, messages, peerRead, myPart] = await Promise.all([
       sql`
         SELECT c.id, c.is_group, c.name,
           COALESCE((
@@ -127,20 +150,37 @@ router.get("/conversations/:id", requireAuth, async (req, res) => {
         FROM conversations c WHERE c.id = ${id}
       `,
       sql`
-        SELECT m.id, m.content, m.shared_post_id, m.story_reply_id, m.created_at,
+        SELECT m.id, m.content, m.image_url, m.audio_url, m.audio_duration, m.shared_post_id, m.story_reply_id, m.created_at,
           u.id AS sender_id, u.username AS sender_username, u.avatar_url AS sender_avatar,
-          p.image_url AS shared_post_image, p.caption AS shared_post_caption, pu.username AS shared_post_username
+          p.image_url AS shared_post_image, p.caption AS shared_post_caption, pu.username AS shared_post_username,
+          s.image_url AS story_image, s.bg_color AS story_bg, s.text_overlay AS story_text, su.username AS story_username
         FROM messages m
         JOIN users u ON u.id = m.sender_id
         LEFT JOIN posts p ON p.id = m.shared_post_id
         LEFT JOIN users pu ON pu.id = p.user_id
+        LEFT JOIN stories s ON s.id = m.story_reply_id
+        LEFT JOIN users su ON su.id = s.user_id
         WHERE m.conversation_id = ${id} AND m.id > ${after}
         ORDER BY m.created_at ASC
         LIMIT 100
       `,
+      sql`
+        SELECT MIN(last_read_at) AS peer_read_at
+        FROM conversation_participants
+        WHERE conversation_id = ${id} AND user_id <> ${req.user.id}
+      `,
+      sql`
+        SELECT muted FROM conversation_participants
+        WHERE conversation_id = ${id} AND user_id = ${req.user.id}
+      `,
     ])
     await sql`UPDATE conversation_participants SET last_read_at = NOW() WHERE conversation_id = ${id} AND user_id = ${req.user.id}`
-    res.json({ conversation: convo[0], messages })
+    res.json({
+      conversation: convo[0],
+      messages,
+      peerReadAt: peerRead[0]?.peer_read_at || null,
+      typing: isSomeoneElseTyping(id, req.user.id),
+    })
   } catch (err) {
     console.error("[v0] Messages error:", err)
     res.status(500).json({ error: "Failed to load messages" })
@@ -152,15 +192,24 @@ router.post("/conversations/:id", requireAuth, async (req, res) => {
   try {
     const id = Number(req.params.id)
     if (!(await isParticipant(id, req.user.id))) return res.status(403).json({ error: "Not your conversation" })
-    const { content, sharedPostId, storyReplyId } = req.body || {}
-    if (!content?.trim() && !sharedPostId) return res.status(400).json({ error: "Message cannot be empty" })
+    const { content, sharedPostId, storyReplyId, imageUrl } = req.body || {}
+    if (!content?.trim() && !sharedPostId && !imageUrl) return res.status(400).json({ error: "Message cannot be empty" })
     if (content && content.length > 2000) return res.status(400).json({ error: "Message is too long" })
+    let storedImageUrl = null
+    if (imageUrl) {
+      if (typeof imageUrl !== "string" || imageUrl.length > 4_000_000 || !/^data:image\/(jpeg|png|webp|gif);base64,/.test(imageUrl)) {
+        return res.status(400).json({ error: "Invalid image" })
+      }
+      // Upload to Blob storage so the DB only stores a small URL.
+      storedImageUrl = await storeMediaIfDataUrl(imageUrl, "messages")
+    }
 
     const rows = await sql`
-      INSERT INTO messages (conversation_id, sender_id, content, shared_post_id, story_reply_id)
-      VALUES (${id}, ${req.user.id}, ${content?.trim() || ""}, ${Number(sharedPostId) || null}, ${Number(storyReplyId) || null})
-      RETURNING id, content, shared_post_id, story_reply_id, created_at
+      INSERT INTO messages (conversation_id, sender_id, content, image_url, shared_post_id, story_reply_id)
+      VALUES (${id}, ${req.user.id}, ${content?.trim() || ""}, ${storedImageUrl}, ${Number(sharedPostId) || null}, ${Number(storyReplyId) || null})
+      RETURNING id, content, image_url, shared_post_id, story_reply_id, created_at
     `
+    typingState.get(id)?.delete(req.user.id)
     await sql`UPDATE conversation_participants SET last_read_at = NOW() WHERE conversation_id = ${id} AND user_id = ${req.user.id}`
 
     // Notify other participants (respecting prefs)
@@ -215,6 +264,47 @@ router.post("/share", requireAuth, async (req, res) => {
   } catch (err) {
     console.error("[v0] Share error:", err)
     res.status(500).json({ error: "Failed to share post" })
+  }
+})
+
+// Typing ping (in-memory; polled via GET /conversations/:id)
+router.post("/conversations/:id/typing", requireAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id)
+    if (!(await isParticipant(id, req.user.id))) return res.status(403).json({ error: "Not your conversation" })
+    setTyping(id, req.user.id)
+    res.json({ ok: true })
+  } catch {
+    res.json({ ok: true })
+  }
+})
+
+// Delete (1-on-1) or leave (group) a conversation
+router.delete("/conversations/:id", requireAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id)
+    if (!(await isParticipant(id, req.user.id))) return res.status(403).json({ error: "Not your conversation" })
+    const convo = await sql`SELECT is_group FROM conversations WHERE id = ${id}`
+    if (convo.length === 0) return res.status(404).json({ error: "Conversation not found" })
+
+    if (convo[0].is_group) {
+      // Leave the group; delete it entirely if nobody is left
+      await sql`DELETE FROM conversation_participants WHERE conversation_id = ${id} AND user_id = ${req.user.id}`
+      const remaining = await sql`SELECT COUNT(*)::int AS c FROM conversation_participants WHERE conversation_id = ${id}`
+      if (remaining[0].c === 0) {
+        await sql`DELETE FROM messages WHERE conversation_id = ${id}`
+        await sql`DELETE FROM conversations WHERE id = ${id}`
+      }
+    } else {
+      await sql`DELETE FROM messages WHERE conversation_id = ${id}`
+      await sql`DELETE FROM conversation_participants WHERE conversation_id = ${id}`
+      await sql`DELETE FROM conversations WHERE id = ${id}`
+    }
+    typingState.delete(id)
+    res.json({ ok: true })
+  } catch (err) {
+    console.error("[v0] Delete conversation error:", err)
+    res.status(500).json({ error: "Failed to delete conversation" })
   }
 })
 

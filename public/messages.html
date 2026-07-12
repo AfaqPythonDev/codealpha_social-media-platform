@@ -15,28 +15,84 @@
 
   <main class="container">
     <div class="messages-layout card anim-fade-up">
+      <!-- Left column: conversation list -->
       <aside class="inbox-pane">
         <div class="inbox-header">
-          <h2>Messages</h2>
-          <div class="inbox-actions">
-            <button class="btn btn-ghost btn-sm" id="new-dm-btn">New chat</button>
-            <button class="btn btn-ghost btn-sm" id="new-group-btn">New group</button>
-          </div>
+          <button class="inbox-user" id="inbox-username" aria-label="Account">
+            <span id="inbox-username-text"></span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+          <button class="icon-btn" id="new-msg-btn" aria-label="New message" title="New message">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="22" height="22" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+          </button>
+        </div>
+        <div class="inbox-tabs">
+          <span class="inbox-tab active">Primary</span>
         </div>
         <div class="inbox-list" id="inbox-list"><div class="spinner"></div></div>
       </aside>
+
+      <!-- Right column: active conversation -->
       <section class="chat-pane" id="chat-pane">
         <div class="chat-empty" id="chat-empty">
+          <div class="chat-empty-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="48" height="48" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+          </div>
           <h3>Your messages</h3>
-          <p>Select a conversation or start a new one.</p>
+          <p>Send private messages to a friend or group.</p>
+          <button class="btn btn-primary btn-sm" id="empty-new-msg-btn">Send message</button>
         </div>
+
         <div class="chat-active hidden" id="chat-active">
-          <div class="chat-header" id="chat-header"></div>
+          <div class="chat-header">
+            <button class="icon-btn chat-back" id="chat-back" aria-label="Back to inbox">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="22" height="22" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+            </button>
+            <div class="chat-peer" id="chat-header"></div>
+            <div class="chat-header-actions">
+              <button class="icon-btn" id="chat-call-btn" aria-label="Voice call" title="Voice call">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+              </button>
+              <button class="icon-btn" id="chat-video-btn" aria-label="Video call" title="Video call">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20" aria-hidden="true"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
+              </button>
+              <button class="icon-btn" id="chat-info-btn" aria-label="Conversation details" title="Details">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+              </button>
+            </div>
+          </div>
+
           <div class="chat-messages" id="chat-messages"></div>
-          <form class="chat-input-form" id="chat-form">
-            <input type="text" class="chat-input" id="chat-input" placeholder="Message..." maxlength="2000" autocomplete="off" />
-            <button type="submit" class="btn btn-primary btn-sm">Send</button>
+
+          <form class="chat-input-bar" id="chat-form">
+            <div class="chat-input-pill">
+              <button type="button" class="icon-btn" id="chat-emoji-btn" aria-label="Emoji" title="Emoji">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>
+              </button>
+              <input type="text" class="chat-input" id="chat-input" placeholder="Message..." maxlength="2000" autocomplete="off" />
+              <div class="chat-input-icons" id="chat-input-icons">
+                <button type="button" class="icon-btn" id="chat-mic-btn" aria-label="Voice note" title="Voice note">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>
+                </button>
+                <button type="button" class="icon-btn" id="chat-gallery-btn" aria-label="Add photo" title="Add photo">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                </button>
+              </div>
+              <button type="submit" class="chat-send hidden" id="chat-send">Send</button>
+            </div>
+            <div class="emoji-popover hidden" id="emoji-popover" role="menu" aria-label="Emoji picker"></div>
           </form>
+        </div>
+
+        <!-- Right-side details drawer -->
+        <div class="chat-drawer hidden" id="chat-drawer" role="dialog" aria-label="Conversation details">
+          <div class="chat-drawer-header">
+            <span>Details</span>
+            <button class="icon-btn" id="drawer-close-btn" aria-label="Close details">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+          </div>
+          <div class="chat-drawer-body" id="chat-drawer-body"></div>
         </div>
       </section>
     </div>
@@ -46,7 +102,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js"></script>
   <script src="/js/animations.js"></script>
   <script src="/js/app.js"></script>
-    <script src="/js/create-post.js"></script>
+  <script src="/js/create-post.js"></script>
   <script src="/js/messages.js"></script>
 </body>
 </html>
