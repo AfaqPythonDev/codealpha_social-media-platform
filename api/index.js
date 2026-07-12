@@ -15,6 +15,7 @@ import insightsRoutes from "./routes/insights.js"
 import { searchRouter, searchHistoryRouter } from "./routes/search.js"
 import { reelsRouter, audioRouter } from "./routes/reels.js"
 import uploadRoutes from "./routes/upload.js"
+import mediaRoutes from "./routes/media.js"
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const publicDir = path.join(__dirname, "..", "public")
