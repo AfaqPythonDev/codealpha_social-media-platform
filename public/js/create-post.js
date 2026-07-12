@@ -810,11 +810,11 @@ async function cpShare() {
         // upload straight to Blob storage and send only the URL.
         // Report real byte-level progress so the bar doesn't look frozen
         // during long uploads on slow connections.
-        images.push(
-          await uploadMediaToBlob(entry.file, "posts", (percentage) => {
-            bar.style.width = Math.round(base + (percentage / 100) * perFile) + "%"
-          }),
-        )
+        // Tag video uploads so the server saves them as Reels.
+        const videoUrl = await uploadMediaToBlob(entry.file, "posts", (percentage) => {
+          bar.style.width = Math.round(base + (percentage / 100) * perFile) + "%"
+        })
+        images.push({ dataUrl: videoUrl, kind: "video" })
       }
       bar.style.width = Math.round(base + perFile) + "%"
     }
@@ -833,8 +833,9 @@ async function cpShare() {
       }),
     })
     bar.style.width = "100%"
+    const sharedVideo = cpState.files.some((f) => f.kind === "video")
     cpDestroy()
-    toast("Post shared!")
+    toast(sharedVideo ? "Reel shared!" : "Post shared!")
     if (typeof loadFeed === "function") loadFeed()
   } catch (err) {
     // Retain all entered data — just show the error and re-enable Share

@@ -213,11 +213,19 @@ router.post("/", requireAuth, async (req, res) => {
     // Normalize media: `images` is an array of data-URL strings (new wizard),
     // `imageUrl` is a single external URL (legacy / API clients).
     let media = []
+    const videoUrls = new Set() // media the client flagged (or we detected) as video
+    const markIfVideo = (item, url) => {
+      const flagged = typeof item === "object" && item?.kind === "video"
+      const looksVideo =
+        /^data:video\//i.test(url) || /\.(mp4|mov|3gp|3g2|webm|mkv|m4v|avi|ts)(\?|$)/i.test(decodeURIComponent(url))
+      if (flagged || looksVideo) videoUrls.add(url)
+    }
     if (Array.isArray(images) && images.length > 0) {
       if (images.length > 10) return res.status(400).json({ error: "Maximum 10 photos per post" })
       for (const item of images) {
         const url = typeof item === "string" ? item : item?.dataUrl
         if (typeof url !== "string" || url.length === 0) continue
+        markIfVideo(item, url)
         // Accept:
         // - data URLs with any image/video/audio MIME, an empty MIME
         //   (Android often produces "data:;base64,") or application/octet-stream
@@ -252,19 +260,37 @@ router.post("/", requireAuth, async (req, res) => {
     }
 
     // Upload base64 media to Blob storage so the DB only stores small URLs.
+    // Track which final URLs are videos (index positions are preserved by Promise.all).
+    const videoFlags = media.map((m) => videoUrls.has(m))
     media = await Promise.all(media.map((m) => storeMediaIfDataUrl(m, "posts")))
 
+    // Any post containing a video is saved as a Reel so it appears in the
+    // Reels tab/feed. reel_in_feed keeps it visible in the home feed too.
+    const isReel = videoFlags.some(Boolean)
+
     const rows = await sql`
-      INSERT INTO posts (user_id, caption, image_url, location, comments_enabled, hide_likes, alt_text)
+      INSERT INTO posts (user_id, caption, image_url, location, comments_enabled, hide_likes, alt_text, is_reel, reel_in_feed)
       VALUES (
         ${req.user.id}, ${caption?.trim() || ""}, ${media[0] || ""}, ${(location || "").slice(0, 120)},
-        ${commentsEnabled !== false}, ${hideLikes === true}, ${(altText || "").slice(0, 500)}
+        ${commentsEnabled !== false}, ${hideLikes === true}, ${(altText || "").slice(0, 500)},
+        ${isReel}, ${isReel}
       )
       RETURNING id
     `
     const postId = rows[0].id
     for (let i = 0; i < media.length; i++) {
       await sql`INSERT INTO post_images (post_id, image_url, position) VALUES (${postId}, ${media[i]}, ${i})`
+    }
+    // Register video media as reel clips so the Reels player can play them.
+    if (isReel) {
+      let pos = 0
+      for (let i = 0; i < media.length; i++) {
+        if (!videoFlags[i]) continue
+        await sql`
+          INSERT INTO reel_clips (post_id, url, position, trim_start, trim_end, speed)
+          VALUES (${postId}, ${media[i]}, ${pos++}, 0, 0, 1)
+        `
+      }
     }
     await syncHashtags(postId, caption || "")
     await syncTaggedUsers(postId, taggedUsers, req.user.id)
