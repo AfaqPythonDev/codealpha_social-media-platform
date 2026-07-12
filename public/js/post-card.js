@@ -28,6 +28,7 @@ function postMediaHtml(post) {
   return `
     <div class="post-image-wrap ${media.length > 1 ? "is-carousel" : ""}">
       ${media.map(slide).join("")}
+      ${post.is_reel ? `<a href="/reels/${post.id}" class="feed-reel-badge" aria-label="Watch as reel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><rect x="2" y="2" width="20" height="20" rx="5"/><path d="M2 8h20"/><path d="m7.5 2 3 6"/><path d="m14 2 3 6"/><path d="m10.5 12.5 4.5 2.75-4.5 2.75z" fill="currentColor"/></svg> Reel</a>` : ""}
       ${media.length > 1 ? `
         <button class="carousel-arrow prev hidden" aria-label="Previous">&#8249;</button>
         <button class="carousel-arrow next" aria-label="Next">&#8250;</button>
@@ -40,7 +41,7 @@ function postMediaHtml(post) {
 function postCardHtml(post) {
   const isOwner = post.user_id === currentUser.id
   return `
-  <article class="card post-card anim-fade-up" data-post-id="${post.id}" data-username="${escapeHtml(post.username)}" data-owner="${isOwner}">
+  <article class="card post-card anim-fade-up" data-post-id="${post.id}" data-username="${escapeHtml(post.username)}" data-owner="${isOwner}" data-reel="${post.is_reel ? "1" : ""}">
     <div class="post-header">
       <a href="/profile/${escapeHtml(post.username)}" class="avatar-ring">${avatarHtml(post, "sm")}</a>
       <div style="flex:1;min-width:0">

@@ -39,7 +39,7 @@ async function syncTaggedUsers(postId, usernames, actorId) {
 // and (author public OR viewer follows author OR own post).
 const VISIBLE_SELECT = `
   SELECT
-    p.id, p.caption, p.image_url, p.location, p.created_at, p.updated_at, p.comments_enabled, p.is_archived, p.hide_likes, p.alt_text,
+    p.id, p.caption, p.image_url, p.location, p.created_at, p.updated_at, p.comments_enabled, p.is_archived, p.hide_likes, p.alt_text, p.is_reel,
     u.id AS user_id, u.username, u.full_name, u.avatar_url, u.is_private,
     COALESCE((SELECT ARRAY_AGG(pi.image_url ORDER BY pi.position) FROM post_images pi WHERE pi.post_id = p.id), '{}') AS images,
     (SELECT COUNT(*)::int FROM likes l WHERE l.post_id = p.id) AS like_count,
@@ -86,7 +86,8 @@ router.get("/", requireAuth, async (req, res) => {
     const posts = await visiblePosts(
       req.user.id,
       `AND (u.id = $1 OR EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = $1 AND f.following_id = u.id) OR u.is_private = FALSE)
-       AND NOT EXISTS (SELECT 1 FROM mutes m WHERE m.muter_id = $1 AND m.muted_id = u.id)`,
+       AND NOT EXISTS (SELECT 1 FROM mutes m WHERE m.muter_id = $1 AND m.muted_id = u.id)
+       AND (p.is_reel = FALSE OR p.reel_in_feed = TRUE)`,
     )
     res.json({ posts })
   } catch (err) {
