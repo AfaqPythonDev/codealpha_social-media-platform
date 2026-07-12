@@ -24,12 +24,26 @@ export async function storeMediaIfDataUrl(url, prefix = "media") {
   const ext = EXT_BY_MIME[mime]
   if (!ext) throw new Error("Unsupported media type")
 
+  // If Blob storage is not configured, store the data URL directly in the DB
+  // instead of failing the whole request.
+  if (!process.env.BLOB_READ_WRITE_TOKEN) {
+    console.warn("[v0] BLOB_READ_WRITE_TOKEN not set - storing media as data URL")
+    return url
+  }
+
   const buffer = Buffer.from(match[2], "base64")
   const name = `${prefix}/${Date.now()}-${Math.random().toString(36).slice(2, 10)}.${ext}`
 
-  const blob = await put(name, buffer, {
-    access: "public",
-    contentType: mime,
-  })
-  return blob.url
+  try {
+    const blob = await put(name, buffer, {
+      access: "public",
+      contentType: mime,
+    })
+    return blob.url
+  } catch (err) {
+    // Blob upload failed (bad token, network, etc.) - fall back to the data URL
+    // so the user's post/story still goes through.
+    console.error("[v0] Blob upload failed, falling back to data URL:", err.message)
+    return url
+  }
 }

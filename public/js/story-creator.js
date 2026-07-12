@@ -157,7 +157,7 @@ function openStoryCreator(onPublished) {
     const drawCanvas = root.querySelector("#sc-draw")
     const layers = root.querySelector("#sc-layers")
 
-    /* size the 9:16 stage and draw the photo cover-cropped */
+    /* size the 9:16 stage and draw the full photo (contain) over a blurred backdrop */
     function sizeStage() {
       const H = Math.min(window.innerHeight - 40, 780)
       const W = Math.round((H * 9) / 16)
@@ -168,11 +168,20 @@ function openStoryCreator(onPublished) {
         c.height = H
       }
       const ctx = mediaCanvas.getContext("2d")
-      const s = Math.max(W / mediaImg.width, H / mediaImg.height)
-      const dw = mediaImg.width * s
-      const dh = mediaImg.height * s
       ctx.fillStyle = "#111"
       ctx.fillRect(0, 0, W, H)
+      /* blurred cover-scaled backdrop fills the empty bars */
+      const cover = Math.max(W / mediaImg.width, H / mediaImg.height)
+      const bw = mediaImg.width * cover
+      const bh = mediaImg.height * cover
+      ctx.save()
+      ctx.filter = "blur(24px) brightness(0.6)"
+      ctx.drawImage(mediaImg, (W - bw) / 2, (H - bh) / 2, bw, bh)
+      ctx.restore()
+      /* full image on top, contain-fit so nothing is cropped */
+      const s = Math.min(W / mediaImg.width, H / mediaImg.height)
+      const dw = mediaImg.width * s
+      const dh = mediaImg.height * s
       ctx.drawImage(mediaImg, (W - dw) / 2, (H - dh) / 2, dw, dh)
       redrawStrokes()
     }
