@@ -184,10 +184,16 @@ router.post("/", requireAuth, async (req, res) => {
         // Clamp timing to sane bounds; the player also clamps to actual duration
         const from = Math.max(0, Math.min(Number(o.visibleFrom) || 0, 600))
         const to = Math.max(from, Math.min(Number(o.visibleTo) || 0, 600))
+        const data = { ...(o.data || {}) }
+        // Voiceover overlays carry an audio data URL - upload it to Blob storage
+        if (o.type === "voiceover" && typeof data.url === "string") {
+          if (data.url.length > MAX_VIDEO_CHARS) continue
+          data.url = await storeMediaIfDataUrl(data.url, "reels/voiceovers")
+        }
         await sql`
           INSERT INTO reel_overlays (post_id, type, content, data, visible_from, visible_to, position)
           VALUES (${postId}, ${String(o.type || "text").slice(0, 20)}, ${String(o.content || "").slice(0, 500)},
-                  ${JSON.stringify(o.data || {})}, ${from}, ${to}, ${JSON.stringify(o.position || {})})
+                  ${JSON.stringify(data)}, ${from}, ${to}, ${JSON.stringify(o.position || {})})
         `
       }
     }

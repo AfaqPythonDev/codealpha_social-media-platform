@@ -101,7 +101,29 @@ function setupReelPlayback(item, reel) {
       ? reel.clips
       : [{ url: reel.image_url, trimStart: 0, trimEnd: 0, speed: 1 }]
 
-  const overlays = (Array.isArray(reel.overlays) ? reel.overlays : []).filter((o) => o.type === "text" || o.type === "sticker")
+  const allOverlays = Array.isArray(reel.overlays) ? reel.overlays : []
+  const overlays = allOverlays.filter((o) => o.type === "text" || o.type === "sticker")
+
+  // Voiceover: separate audio layer that stays in sync with the video's play state
+  const vo = allOverlays.find((o) => o.type === "voiceover" && o.data?.url)
+  if (vo) {
+    const voAudio = new Audio(vo.data.url)
+    voAudio.preload = "auto"
+    item._voiceover = voAudio
+    video.volume = Math.max(0, Math.min(Number(vo.data.originalVolume ?? 0.4), 1))
+    voAudio.volume = Math.max(0, Math.min(Number(vo.data.voiceVolume ?? 1), 1))
+    video.addEventListener("play", () => {
+      voAudio.muted = video.muted
+      voAudio.play().catch(() => {})
+    })
+    video.addEventListener("pause", () => voAudio.pause())
+    video.addEventListener("volumechange", () => (voAudio.muted = video.muted))
+    // restart voiceover when the reel loops back to the first clip
+    voAudio.loop = clips.length === 1
+    video.addEventListener("ended", () => {
+      if (item._engine && item._engine.clipIndex >= clips.length - 1) voAudio.currentTime = 0
+    })
+  }
   overlayLayer.innerHTML = overlays
     .map((o, i) => {
       const x = Number(o.position?.x) || 50
