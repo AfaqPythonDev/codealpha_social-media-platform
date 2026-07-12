@@ -13,6 +13,7 @@ import messagesRoutes from "./routes/messages.js"
 import reportsRoutes from "./routes/reports.js"
 import insightsRoutes from "./routes/insights.js"
 import { searchRouter, searchHistoryRouter } from "./routes/search.js"
+import { reelsRouter, audioRouter } from "./routes/reels.js"
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const publicDir = path.join(__dirname, "..", "public")
@@ -34,6 +35,8 @@ app.use("/api/reports", reportsRoutes)
 app.use("/api/insights", insightsRoutes)
 app.use("/api/search", searchRouter)
 app.use("/api/search-history", searchHistoryRouter)
+app.use("/api/reels", reelsRouter)
+app.use("/api/audio", audioRouter)
 
 // Static frontend with long-lived caching for assets
 app.use(
@@ -66,6 +69,9 @@ app.get("/settings", page("settings.html"))
 app.get("/insights", page("insights.html"))
 app.get("/hashtag/:tag", page("hashtag.html"))
 app.get("/location/:name", page("location.html"))
+app.get("/reels", page("reels.html"))
+app.get("/reels/:reelId", page("reels.html"))
+app.get("/audio/:audioId", page("audio.html"))
 
 // Instagram-style short profile URLs (/username) — must come after all named routes.
 // Only match plausible usernames so asset/unknown paths still 404 properly.
