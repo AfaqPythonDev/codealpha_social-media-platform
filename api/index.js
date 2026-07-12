@@ -11,6 +11,7 @@ import adminRoutes from "./routes/admin.js"
 import storiesRoutes from "./routes/stories.js"
 import messagesRoutes from "./routes/messages.js"
 import reportsRoutes from "./routes/reports.js"
+import reelsRoutes from "./routes/reels.js"
 import insightsRoutes from "./routes/insights.js"
 import { searchRouter, searchHistoryRouter } from "./routes/search.js"
 
@@ -31,6 +32,7 @@ app.use("/api/admin", adminRoutes)
 app.use("/api/stories", storiesRoutes)
 app.use("/api/messages", messagesRoutes)
 app.use("/api/reports", reportsRoutes)
+app.use("/api/reels", reelsRoutes)
 app.use("/api/insights", insightsRoutes)
 app.use("/api/search", searchRouter)
 app.use("/api/search-history", searchHistoryRouter)
@@ -65,6 +67,8 @@ app.get("/messages", page("messages.html"))
 app.get("/settings", page("settings.html"))
 app.get("/insights", page("insights.html"))
 app.get("/hashtag/:tag", page("hashtag.html"))
+app.get("/reels", page("reels.html"))
+app.get("/reels/:id(\\d+)", page("reels.html"))
 app.get("/location/:name", page("location.html"))
 
 // Instagram-style short profile URLs (/username) — must come after all named routes.
