@@ -970,6 +970,34 @@ async function rcPublish() {
     rcState.coverDataUrl = await rcCaptureFrame(seg.url, seg.trimStart + 0.1)
   }
 
+  // Upload video clips directly to Blob storage first (base64 video in a
+  // JSON body exceeds the 4.5MB serverless request limit and fails on Vercel).
+  let clipUrls
+  let voiceoverUrl = rcState.voiceover?.url || ""
+  try {
+    clipUrls = await Promise.all(
+      rcState.segments.map(async (s) => {
+        if (!s.url.startsWith("data:")) return s.url // already uploaded
+        const blob = await dataUrlToBlob(s.url)
+        const url = await uploadMediaToBlob(blob, "reels")
+        s.url = url // cache so a retry doesn't re-upload
+        return url
+      }),
+    )
+    progBar.style.width = "60%"
+    if (voiceoverUrl.startsWith("data:")) {
+      const vBlob = await dataUrlToBlob(voiceoverUrl)
+      voiceoverUrl = await uploadMediaToBlob(vBlob, "reels/voiceovers")
+      rcState.voiceover.url = voiceoverUrl
+    }
+  } catch (err) {
+    errEl.textContent = "Could not upload your video. Please check your connection and try again."
+    errEl.classList.remove("hidden")
+    progWrap.classList.add("hidden")
+    btns.forEach((b) => (b.disabled = false))
+    return
+  }
+
   const total = rcTotalDuration()
   const overlays = rcState.overlays.map((o) => ({
     type: o.type,
@@ -985,12 +1013,12 @@ async function rcPublish() {
       visibleFrom: 0,
       visibleTo: 0,
       position: {},
-      data: { url: rcState.voiceover.url, originalVolume: rcState.voiceover.originalVolume, voiceVolume: rcState.voiceover.voiceVolume },
+      data: { url: voiceoverUrl, originalVolume: rcState.voiceover.originalVolume, voiceVolume: rcState.voiceover.voiceVolume },
     })
   }
 
   const payload = {
-    clips: rcState.segments.map((s) => ({ url: s.url, trimStart: s.trimStart, trimEnd: s.trimEnd, speed: s.speed })),
+    clips: rcState.segments.map((s, i) => ({ url: clipUrls[i], trimStart: s.trimStart, trimEnd: s.trimEnd, speed: s.speed })),
     coverImageUrl: rcState.coverDataUrl,
     caption: d.caption,
     location: d.location,

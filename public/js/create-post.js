@@ -137,15 +137,6 @@ function cpExportImage(entry) {
   return canvas.toDataURL("image/jpeg", 0.85)
 }
 
-function cpFileToDataUrl(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(reader.result)
-    reader.onerror = () => reject(new Error("Could not read file"))
-    reader.readAsDataURL(file)
-  })
-}
-
 /* ---------- modal shell ---------- */
 
 function openCreateModal() {
@@ -783,7 +774,9 @@ async function cpShare() {
       if (entry.kind === "image") {
         images.push(cpExportImage(entry))
       } else {
-        images.push(await cpFileToDataUrl(entry.file))
+        // Videos are too large for a JSON body (4.5MB serverless limit):
+        // upload straight to Blob storage and send only the URL.
+        images.push(await uploadMediaToBlob(entry.file, "posts"))
       }
       bar.style.width = 15 + Math.round(((i + 1) / cpState.files.length) * 55) + "%"
     }

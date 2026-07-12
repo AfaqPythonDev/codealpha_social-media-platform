@@ -14,6 +14,7 @@ import reportsRoutes from "./routes/reports.js"
 import insightsRoutes from "./routes/insights.js"
 import { searchRouter, searchHistoryRouter } from "./routes/search.js"
 import { reelsRouter, audioRouter } from "./routes/reels.js"
+import uploadRoutes from "./routes/upload.js"
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const publicDir = path.join(__dirname, "..", "public")
@@ -36,6 +37,7 @@ app.use("/api/insights", insightsRoutes)
 app.use("/api/search", searchRouter)
 app.use("/api/search-history", searchHistoryRouter)
 app.use("/api/reels", reelsRouter)
+app.use("/api/upload", uploadRoutes)
 app.use("/api/audio", audioRouter)
 
 // Static frontend with long-lived caching for assets
