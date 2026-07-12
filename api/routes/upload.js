@@ -17,27 +17,10 @@ router.post("/", requireAuth, async (req, res) => {
       body: req.body,
       request: req,
       onBeforeGenerateToken: async () => ({
-        allowedContentTypes: [
-          "image/jpeg",
-          "image/png",
-          "image/webp",
-          "image/gif",
-          "video/mp4",
-          "video/quicktime",
-          "video/webm",
-          // Android camera formats
-          "video/3gpp",
-          "video/3gpp2",
-          "video/x-matroska",
-          "video/x-m4v",
-          "video/ogg",
-          // Android often reports an empty MIME type, which upload clients
-          // normalize to application/octet-stream
-          "application/octet-stream",
-          "audio/webm",
-          "audio/mp4",
-          "audio/mpeg",
-        ],
+        // Wildcards accept ANY image/video/audio MIME a phone camera produces
+        // (Android varies wildly: 3gpp, webm, matroska, avi, hevc, ...).
+        // application/octet-stream covers files with an empty/unknown MIME.
+        allowedContentTypes: ["image/*", "video/*", "audio/*", "application/octet-stream"],
         maximumSizeInBytes: 100 * 1024 * 1024, // 100MB
         addRandomSuffix: true,
       }),

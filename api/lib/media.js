@@ -34,8 +34,14 @@ export async function storeMediaIfDataUrl(url, prefix = "media") {
   if (!match) throw new Error("Invalid data URL")
 
   const mime = (match[1] || "application/octet-stream").toLowerCase()
-  const ext = EXT_BY_MIME[mime]
-  if (!ext) throw new Error("Unsupported media type")
+  // Known MIME → extension, otherwise derive from the MIME subtype so any
+  // image/video/audio format a phone produces is accepted (e.g. video/avi,
+  // image/heic). Reject only non-media MIME categories.
+  let ext = EXT_BY_MIME[mime]
+  if (!ext) {
+    if (!/^(image|video|audio)\//.test(mime)) throw new Error("Unsupported media type")
+    ext = (mime.split("/")[1] || "bin").replace(/[^a-z0-9]/g, "") || "bin"
+  }
 
   // If Blob storage is not configured, store the data URL directly in the DB
   // instead of failing the whole request.

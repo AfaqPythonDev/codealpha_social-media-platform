@@ -416,7 +416,11 @@ async function rcImportFiles(e) {
   e.target.value = ""
   if (files.length === 0) return
   for (const file of files) {
-    if (!file.type.startsWith("video/")) {
+    // Android often reports an empty or generic MIME type for camera videos;
+    // fall back to checking the file extension in that case.
+    const type = (file.type || "").toLowerCase()
+    const looksLikeVideoExt = /\.(mp4|mov|3gp|3g2|webm|mkv|m4v|avi|ts)$/i.test(file.name || "")
+    if (!type.startsWith("video/") && !((!type || type === "application/octet-stream") && looksLikeVideoExt)) {
       toast(`${file.name} is not a video`, true)
       continue
     }
