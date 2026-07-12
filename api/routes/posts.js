@@ -39,7 +39,7 @@ async function syncTaggedUsers(postId, usernames, actorId) {
 // and (author public OR viewer follows author OR own post).
 const VISIBLE_SELECT = `
   SELECT
-    p.id, p.caption, p.image_url, p.location, p.created_at, p.updated_at, p.comments_enabled, p.is_archived, p.hide_likes, p.alt_text, p.is_reel,
+    p.id, p.caption, p.image_url, p.location, p.created_at, p.updated_at, p.comments_enabled, p.is_archived, p.hide_likes, p.alt_text, p.is_reel, p.aspect_ratio,
     u.id AS user_id, u.username, u.full_name, u.avatar_url, u.is_private,
     COALESCE((SELECT ARRAY_AGG(pi.image_url ORDER BY pi.position) FROM post_images pi WHERE pi.post_id = p.id), '{}') AS images,
     (SELECT COUNT(*)::int FROM likes l WHERE l.post_id = p.id) AS like_count,
@@ -166,7 +166,7 @@ router.get("/saved", requireAuth, async (req, res) => {
 router.get("/archived", requireAuth, async (req, res) => {
   try {
     const posts = await sql`
-      SELECT p.id, p.caption, p.image_url, p.location, p.created_at, p.comments_enabled, p.is_archived, p.hide_likes, p.alt_text,
+      SELECT p.id, p.caption, p.image_url, p.location, p.created_at, p.comments_enabled, p.is_archived, p.hide_likes, p.alt_text, p.aspect_ratio,
         u.id AS user_id, u.username, u.full_name, u.avatar_url,
         COALESCE((SELECT ARRAY_AGG(pi.image_url ORDER BY pi.position) FROM post_images pi WHERE pi.post_id = p.id), '{}') AS images,
         (SELECT COUNT(*)::int FROM likes l WHERE l.post_id = p.id) AS like_count,
@@ -208,7 +208,13 @@ const MAX_VIDEO_CHARS = 28_500_000 // ~20MB binary per video (base64 data URL)
 
 router.post("/", requireAuth, async (req, res) => {
   try {
-    const { caption, imageUrl, images, location, taggedUsers, commentsEnabled, hideLikes, altText } = req.body || {}
+    const { caption, imageUrl, images, location, taggedUsers, commentsEnabled, hideLikes, altText, aspectRatio } = req.body || {}
+
+    // Aspect ratio chosen at upload time — drives the Feed display frame.
+    // 'original' means the media keeps its native ratio (clamped client-side
+    // to 4:5 max-tall / 16:9 max-wide per the media frame spec).
+    const VALID_RATIOS = ["1:1", "4:5", "16:9", "original"]
+    const postRatio = VALID_RATIOS.includes(aspectRatio) ? aspectRatio : "original"
 
     // Normalize media: `images` is an array of data-URL strings (new wizard),
     // `imageUrl` is a single external URL (legacy / API clients).
@@ -269,11 +275,11 @@ router.post("/", requireAuth, async (req, res) => {
     const isReel = videoFlags.some(Boolean)
 
     const rows = await sql`
-      INSERT INTO posts (user_id, caption, image_url, location, comments_enabled, hide_likes, alt_text, is_reel, reel_in_feed)
+      INSERT INTO posts (user_id, caption, image_url, location, comments_enabled, hide_likes, alt_text, is_reel, reel_in_feed, aspect_ratio)
       VALUES (
         ${req.user.id}, ${caption?.trim() || ""}, ${media[0] || ""}, ${(location || "").slice(0, 120)},
         ${commentsEnabled !== false}, ${hideLikes === true}, ${(altText || "").slice(0, 500)},
-        ${isReel}, ${isReel}
+        ${isReel}, ${isReel}, ${postRatio}
       )
       RETURNING id
     `

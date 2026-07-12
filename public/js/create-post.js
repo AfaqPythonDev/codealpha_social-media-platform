@@ -127,10 +127,23 @@ function cpFullFilterCss() {
 
 /* ---------- media processing (canvas export) ---------- */
 
+/* Feed frame limits (media frame spec): "Original" keeps the native ratio but
+   is clamped — anything taller than 4:5 or wider than 16:9 gets center-cropped. */
+const CP_MIN_RATIO = 4 / 5 // max-tall
+const CP_MAX_RATIO = 16 / 9 // max-wide
+
 function cpCropBox(imgW, imgH, ratioId) {
   const r = CP_RATIOS.find((x) => x.id === ratioId)
-  if (!r || !r.w) return { sx: 0, sy: 0, sw: imgW, sh: imgH }
-  const target = r.w / r.h
+  let target
+  if (!r || !r.w) {
+    const native = imgW / imgH
+    // Within limits: no crop at all
+    if (native >= CP_MIN_RATIO && native <= CP_MAX_RATIO) return { sx: 0, sy: 0, sw: imgW, sh: imgH }
+    // Outside limits: center-crop to the nearest allowed ratio
+    target = native < CP_MIN_RATIO ? CP_MIN_RATIO : CP_MAX_RATIO
+  } else {
+    target = r.w / r.h
+  }
   const current = imgW / imgH
   let sw = imgW, sh = imgH
   if (current > target) sw = Math.round(imgH * target)
@@ -825,6 +838,7 @@ async function cpShare() {
       body: JSON.stringify({
         caption: cpState.caption,
         images,
+        aspectRatio: cpState.ratio,
         location: cpState.location,
         taggedUsers: cpState.taggedUsers.map((t) => t.username),
         commentsEnabled: !cpState.commentsOff,
