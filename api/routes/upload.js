@@ -25,6 +25,15 @@ router.post("/", requireAuth, async (req, res) => {
           "video/mp4",
           "video/quicktime",
           "video/webm",
+          // Android camera formats
+          "video/3gpp",
+          "video/3gpp2",
+          "video/x-matroska",
+          "video/x-m4v",
+          "video/ogg",
+          // Android often reports an empty MIME type, which upload clients
+          // normalize to application/octet-stream
+          "application/octet-stream",
           "audio/webm",
           "audio/mp4",
           "audio/mpeg",
