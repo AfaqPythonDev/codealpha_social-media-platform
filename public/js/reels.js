@@ -175,14 +175,16 @@ function setupReelPlayback(item, reel) {
   video.addEventListener("playing", () => loading.classList.add("hidden"))
   video.addEventListener("ended", () => engine.next())
 
-  // Fit mode: portrait clips fill the frame (cover); landscape/square clips
-  // are letterboxed (contain) over a blurred backdrop instead of crop-zooming.
+  // Fit mode: preserve the clip's ORIGINAL aspect ratio. Only true ~9:16
+  // clips fill the frame (cover); everything else (landscape, square,
+  // 4:5, etc.) is letterboxed (contain) over a blurred backdrop so it is
+  // never crop-zoomed into a different frame.
   video.addEventListener("loadedmetadata", () => {
     const w = video.videoWidth
     const h = video.videoHeight
     if (!w || !h) return
     const frame = item.querySelector(".reel-frame")
-    frame.classList.toggle("fit-contain", w / h > 0.68) // 9:16 = 0.5625
+    frame.classList.toggle("fit-contain", Math.abs(w / h - 9 / 16) > 0.04) // 9:16 = 0.5625
   })
   // Fill the letterbox backdrop from the first decoded frame when there's no cover image
   video.addEventListener(

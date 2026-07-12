@@ -135,6 +135,29 @@ function wirePostCard(el, { onRemoved } = {}) {
     }
   }
 
+  // Original aspect ratio: the frame adopts the natural dimensions of the
+  // visible media (the 4/5 in CSS is only a pre-load placeholder), so posts
+  // uploaded in landscape stay landscape, portrait stays portrait, etc.
+  const mediaWrap = el.querySelector(".post-image-wrap")
+  function applyOriginalRatio(mediaEl) {
+    if (!mediaWrap || !mediaEl) return
+    const set = (w, h) => {
+      if (!w || !h) return
+      // Clamp only truly extreme ratios so one post can't take over the feed
+      mediaWrap.style.aspectRatio = `${Math.min(Math.max(w / h, 0.5), 2.4)}`
+    }
+    if (mediaEl.tagName === "VIDEO") {
+      if (mediaEl.videoWidth) set(mediaEl.videoWidth, mediaEl.videoHeight)
+      else mediaEl.addEventListener("loadedmetadata", () => set(mediaEl.videoWidth, mediaEl.videoHeight), { once: true })
+    } else {
+      if (mediaEl.complete && mediaEl.naturalWidth) set(mediaEl.naturalWidth, mediaEl.naturalHeight)
+      else mediaEl.addEventListener("load", () => set(mediaEl.naturalWidth, mediaEl.naturalHeight), { once: true })
+    }
+  }
+  if (mediaWrap) {
+    applyOriginalRatio(mediaWrap.querySelector(".carousel-slide.active") || mediaWrap.querySelector("img, video"))
+  }
+
   // Carousel navigation
   const carousel = el.querySelector(".post-image-wrap.is-carousel")
   if (carousel) {
@@ -151,6 +174,7 @@ function wirePostCard(el, { onRemoved } = {}) {
         if (s.tagName === "VIDEO") si === idx ? s.play().catch(() => {}) : s.pause()
       })
       dots.forEach((d, di) => d.classList.toggle("active", di === idx))
+      applyOriginalRatio(slides[idx])
       prevBtn.classList.toggle("hidden", idx === 0)
       nextBtn.classList.toggle("hidden", idx === slides.length - 1)
       countEl.textContent = `${idx + 1}/${slides.length}`

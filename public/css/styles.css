@@ -708,6 +708,7 @@ body.search-panel-open main { opacity: 0.45; transition: opacity 0.25s ease; poi
 }
 .post-header .username { font-weight: 600; font-size: 14px; }
 .post-header .time { font-size: 12px; color: var(--muted); }
+/* 4/5 is only a pre-load placeholder — JS swaps in the media's original ratio once loaded */
 .post-image-wrap { position: relative; background: #0d0c10; cursor: pointer; aspect-ratio: 4 / 5; }
 .post-image-wrap img,
 .post-image-wrap video { display: block; width: 100%; height: 100%; object-fit: cover; }
