@@ -39,6 +39,7 @@ app.use("/api/search", searchRouter)
 app.use("/api/search-history", searchHistoryRouter)
 app.use("/api/reels", reelsRouter)
 app.use("/api/upload", uploadRoutes)
+app.use("/api/media", mediaRoutes)
 app.use("/api/audio", audioRouter)
 
 // Static frontend with long-lived caching for assets

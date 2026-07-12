@@ -22,7 +22,15 @@ async function api(path, options = {}) {
  * which is why videos must never be sent as base64 JSON to the API.
  */
 async function uploadMediaToBlob(fileOrBlob, prefix = "media", onProgress) {
-  const { upload } = await import("https://esm.sh/@vercel/blob@2.6.1/client")
+  // Load the Blob SDK from our own domain (bundled locally) so a slow or
+  // blocked third-party CDN can never hang the share flow. Fall back to
+  // esm.sh only if the local file is somehow missing.
+  let upload
+  try {
+    ;({ upload } = await import("/js/vendor/vercel-blob-client.js"))
+  } catch {
+    ;({ upload } = await import("https://esm.sh/@vercel/blob@2.6.1/client"))
+  }
   const mime = (fileOrBlob.type || "application/octet-stream").toLowerCase()
   const extMap = {
     "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif",
@@ -31,14 +39,18 @@ async function uploadMediaToBlob(fileOrBlob, prefix = "media", onProgress) {
   }
   const ext = extMap[mime] || (mime.split("/")[1] || "bin").replace(/[^a-z0-9]/g, "")
   const name = `${prefix}/${Date.now()}-${Math.random().toString(36).slice(2, 10)}.${ext}`
+  // The connected Blob store is PRIVATE: uploading with access "public" is
+  // rejected by the server, which is what made sharing hang forever.
   const blob = await upload(name, fileOrBlob, {
-    access: "public",
+    access: "private",
     handleUploadUrl: "/api/upload",
     contentType: mime,
     multipart: fileOrBlob.size > 5 * 1024 * 1024,
     onUploadProgress: onProgress ? ({ percentage }) => onProgress(percentage) : undefined,
   })
-  return blob.url
+  // Private blob URLs 403 when used directly in <img>/<video> tags, so we
+  // store/serve them through our authenticated media proxy instead.
+  return "/api/media?u=" + encodeURIComponent(blob.url)
 }
 
 /** Convert a base64 data URL into a Blob (for uploading recorded media). */

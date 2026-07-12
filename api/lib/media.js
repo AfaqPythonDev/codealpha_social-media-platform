@@ -39,11 +39,13 @@ export async function storeMediaIfDataUrl(url, prefix = "media") {
   const name = `${prefix}/${Date.now()}-${Math.random().toString(36).slice(2, 10)}.${ext}`
 
   try {
+    // The connected Blob store is PRIVATE - "public" access is rejected.
     const blob = await put(name, buffer, {
-      access: "public",
+      access: "private",
       contentType: mime,
     })
-    return blob.url
+    // Private blob URLs 403 in <img>/<video> tags; serve via our media proxy.
+    return "/api/media?u=" + encodeURIComponent(blob.url)
   } catch (err) {
     // Blob upload failed (bad token, network, etc.) - fall back to the data URL
     // so the user's post/story still goes through.
