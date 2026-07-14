@@ -10,6 +10,7 @@ const RI = {
   dots: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>',
   note: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>',
   soundOn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>',
+  soundOff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>',
   video: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="3" width="20" height="18" rx="3"/><path d="M2 8h20"/><path d="m7 3 3 5"/><path d="m13 3 3 5"/><path d="m10.5 12.5 4 2.5-4 2.5z" fill="currentColor"/></svg>',
 }
 
@@ -44,6 +45,7 @@ function reelItemHtml(reel, index) {
       <div class="reel-overlay-layer"></div>
       <div class="heart-burst hidden">${RI.heartFilled}</div>
       <div class="reel-tap-sound hidden">${RI.soundOn}<span>Tap for sound</span></div>
+      <button class="reel-mute-btn" aria-label="${reelsMutedPref() ? "Unmute" : "Mute"}">${reelsMutedPref() ? RI.soundOff : RI.soundOn}</button>
 
       <div class="reel-actions">
         <button class="reel-action reel-like ${reel.liked_by_me ? "liked" : ""}" aria-label="${reel.liked_by_me ? "Unlike" : "Like"}">
@@ -229,6 +231,20 @@ function setupReelPlayback(item, reel) {
   engine.loadClip(0, false)
 }
 
+/* The active reel's icon reflects the video's REAL state (autoplay with sound
+   may have been silently blocked by the browser); other reels show the
+   session preference they'll play with when scrolled to. */
+function updateReelMuteIcons() {
+  const activeVideo = reelsState.activeItem?.querySelector(".reel-video")
+  document.querySelectorAll(".reel-item").forEach((it) => {
+    const btn = it.querySelector(".reel-mute-btn")
+    if (!btn) return
+    const muted = it === reelsState.activeItem && activeVideo ? activeVideo.muted : reelsMutedPref()
+    btn.innerHTML = muted ? RI.soundOff : RI.soundOn
+    btn.setAttribute("aria-label", muted ? "Unmute" : "Mute")
+  })
+}
+
 function playReelVideo(item) {
   const video = item.querySelector(".reel-video")
   const tapSound = item.querySelector(".reel-tap-sound")
@@ -240,9 +256,11 @@ function playReelVideo(item) {
       .then(() => {
         item.classList.add("playing")
         tapSound.classList.add("hidden")
+        updateReelMuteIcons()
       })
       .catch(() => {
         // Browser blocked autoplay with sound - fall back to muted playback
+        // and make sure the icon shows "muted", not a false "unmuted" state
         if (!video.muted) {
           video.muted = true
           video
@@ -250,6 +268,7 @@ function playReelVideo(item) {
             .then(() => {
               item.classList.add("playing")
               tapSound.classList.remove("hidden")
+              updateReelMuteIcons()
             })
             .catch(() => {})
         }
@@ -273,12 +292,31 @@ function wireReelItem(item) {
   const video = item.querySelector(".reel-video")
   const tapSound = item.querySelector(".reel-tap-sound")
 
-  // Tap: unlock sound if blocked, otherwise toggle play/pause
+  // Speaker icon (top-right): global toggle for the entire Reels session -
+  // the new state carries over to every subsequent reel scrolled to
+  const muteBtn = item.querySelector(".reel-mute-btn")
+  muteBtn.addEventListener("click", (e) => {
+    e.stopPropagation()
+    const muted = !video.muted
+    setReelsMutedPref(muted)
+    video.muted = muted
+    if (!muted) {
+      tapSound.classList.add("hidden")
+      if (video.paused && item === reelsState.activeItem) video.play().catch(() => {})
+    }
+    updateReelMuteIcons()
+  })
+  // Keep the icon's tap zone distinct from double-tap-to-like on the frame
+  muteBtn.addEventListener("dblclick", (e) => e.stopPropagation())
+
+  // Tap on the reel itself: unlock sound if the browser blocked it,
+  // otherwise toggle play/pause (never affects the mute preference)
   video.addEventListener("click", () => {
     if (!tapSound.classList.contains("hidden") || (video.muted && !reelsMutedPref())) {
       video.muted = false
       tapSound.classList.add("hidden")
       video.play().catch(() => {})
+      updateReelMuteIcons()
       return
     }
     if (video.paused) {
@@ -515,6 +553,16 @@ function setupObserver() {
   document.getElementById("reels-back").addEventListener("click", () => {
     if (document.referrer && new URL(document.referrer).origin === window.location.origin) history.back()
     else window.location.href = "/"
+  })
+
+  // Tab/app switching: pause while hidden, resume in the SAME mute state the
+  // video was in before backgrounding (don't reset to the default)
+  document.addEventListener("visibilitychange", () => {
+    const item = reelsState.activeItem
+    const v = item?.querySelector(".reel-video")
+    if (!v) return
+    if (document.hidden) v.pause()
+    else if (item.classList.contains("playing")) v.play().catch(() => {})
   })
 
   document.addEventListener("keydown", (e) => {

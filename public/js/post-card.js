@@ -9,6 +9,95 @@ const BOOKMARK_FILLED = '<svg viewBox="0 0 24 24" fill="currentColor" stroke="cu
 const DOTS_ICON = '<svg viewBox="0 0 24 24" fill="currentColor" style="width:20px;height:20px"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>'
 const PIN_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:12px;height:12px"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>'
 
+const SOUND_ON_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>'
+const SOUND_OFF_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>'
+
+/* ============ Feed video sound: session-wide mute preference ============ */
+/* Videos autoplay muted by default. Once the user unmutes any feed video,
+   subsequent videos that autoplay into view also start unmuted for the rest
+   of the session. Re-muting resets the preference back to muted-by-default.
+   This is client-side session state only - never persisted to the account. */
+function feedMutedPref() {
+  return sessionStorage.getItem("vg_feed_muted") !== "0" // default: muted
+}
+function setFeedMutedPref(muted) {
+  sessionStorage.setItem("vg_feed_muted", muted ? "1" : "0")
+}
+/* Clicking a Reel-type feed video is deliberate intent to watch with sound,
+   so the Reels player it navigates to opens unmuted. */
+function setReelsUnmutedIntent() {
+  sessionStorage.setItem("vg_reels_muted", "0")
+}
+
+function playFeedVideo(vid) {
+  if (vid._userPaused) return
+  // Session preference governs videos the user hasn't individually toggled
+  if (!vid._userSetMute) vid.muted = feedMutedPref()
+  const attempt = vid.play()
+  if (attempt) {
+    attempt.catch(() => {
+      // Browser blocked autoplay with sound: fall back to muted playback.
+      // The volumechange listener keeps the speaker icon accurate.
+      if (!vid.muted) {
+        vid.muted = true
+        vid.play().catch(() => {})
+      }
+    })
+  }
+}
+
+/* One shared observer so only the single most-visible feed video plays;
+   everything else is paused immediately (never two audio tracks at once). */
+let _feedVideoObserver = null
+const _feedVideoRatios = new Map()
+function feedVideoObserver() {
+  if (_feedVideoObserver) return _feedVideoObserver
+  _feedVideoObserver = new IntersectionObserver(
+    (entries) => {
+      entries.forEach((e) => _feedVideoRatios.set(e.target, e.isIntersecting ? e.intersectionRatio : 0))
+      let best = null
+      let bestRatio = 0.5 // must be at least half visible to play
+      _feedVideoRatios.forEach((ratio, vid) => {
+        if (!vid.isConnected) {
+          _feedVideoRatios.delete(vid)
+          return
+        }
+        if (vid.classList.contains("active") && ratio >= bestRatio) {
+          best = vid
+          bestRatio = ratio
+        }
+      })
+      _feedVideoRatios.forEach((_, vid) => {
+        if (vid === best) playFeedVideo(vid)
+        else if (vid.isConnected && !vid.paused) vid.pause()
+      })
+    },
+    { threshold: [0, 0.25, 0.5, 0.75, 1] },
+  )
+  return _feedVideoObserver
+}
+
+/* Tab/app switching: pause while hidden, resume in the same mute state */
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    document.querySelectorAll(".post-video").forEach((v) => v.pause())
+  } else {
+    let best = null
+    let bestRatio = 0.5
+    _feedVideoRatios.forEach((ratio, vid) => {
+      if (vid.isConnected && vid.classList.contains("active") && ratio >= bestRatio) {
+        best = vid
+        bestRatio = ratio
+      }
+    })
+    if (best) {
+      // resume without re-applying the session preference so the video
+      // comes back in whatever mute state it was in before backgrounding
+      if (!best._userPaused) best.play().catch(() => {})
+    }
+  }
+})
+
 /* Render caption with clickable #hashtags and @mentions */
 function richCaption(text) {
   return escapeHtml(text)
@@ -93,48 +182,56 @@ function wirePostCard(el, { onRemoved } = {}) {
   // Record view for insights
   api(`/api/posts/${postId}/view`, { method: "POST" }).catch(() => {})
 
-  // Smooth video playback: autoplay when visible, pause off-screen, click toggles sound
+  // Smooth video playback: only the most-visible video plays (shared observer),
+  // sound is governed by the session-wide feed mute preference.
   const videos = el.querySelectorAll(".post-video")
   if (videos.length) {
-    const observer = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          const vid = entry.target
-          if (entry.isIntersecting && vid.classList.contains("active")) {
-            vid.play().catch(() => {})
-          } else {
-            vid.pause()
-          }
-        })
-      },
-      { threshold: 0.5 }
-    )
     const isReel = el.dataset.reel === "1"
+    const observer = feedVideoObserver()
     videos.forEach((vid) => {
       observer.observe(vid)
       vid.addEventListener("click", (e) => {
         e.stopPropagation()
         if (isReel) {
           // Clicking a Reel's video navigates to the dedicated Reels page.
-          // The feed's muted/preview state is left as-is so back-navigation restores it.
+          // Deliberate intent to watch with sound: the Reels player opens unmuted.
+          setReelsUnmutedIntent()
           window.location.href = `/reels/${postId}`
           return
         }
-        vid.muted = !vid.muted
+        // Tapping the video itself pauses/plays - mute is only toggled via the icon
+        if (vid.paused) {
+          vid._userPaused = false
+          playFeedVideo(vid)
+        } else {
+          vid._userPaused = true
+          vid.pause()
+        }
       })
     })
-    // Speaker button toggles sound without leaving the feed
+    // Speaker icon: toggles this card's sound AND the session-wide feed preference
     const soundBtn = el.querySelector(".post-sound-btn")
     if (soundBtn) {
-      const soundOn = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>'
-      const soundOff = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>'
+      const setIcon = (muted) => {
+        soundBtn.innerHTML = muted ? SOUND_OFF_ICON : SOUND_ON_ICON
+        soundBtn.setAttribute("aria-label", muted ? "Unmute" : "Mute")
+      }
+      // Keep the icon truthful even when the browser blocks unmuted autoplay
+      videos.forEach((v) => v.addEventListener("volumechange", () => setIcon(v.muted)))
       soundBtn.addEventListener("click", (e) => {
         e.stopPropagation()
         const muted = !videos[0].muted
-        videos.forEach((v) => (v.muted = muted))
-        soundBtn.innerHTML = muted ? soundOff : soundOn
-        soundBtn.setAttribute("aria-label", muted ? "Unmute" : "Mute")
+        videos.forEach((v) => {
+          v.muted = muted
+          v._userSetMute = true // this card now owns its own state
+        })
+        // First unmute: subsequent feed videos autoplay unmuted for the session.
+        // Re-mute: resets the session preference back to muted-by-default.
+        setFeedMutedPref(muted)
+        setIcon(muted)
       })
+      soundBtn.addEventListener("dblclick", (e) => e.stopPropagation()) // don't trigger double-tap-like
+      setIcon(videos[0].muted)
     }
   }
 
@@ -174,7 +271,7 @@ function wirePostCard(el, { onRemoved } = {}) {
       idx = Math.max(0, Math.min(slides.length - 1, i))
       slides.forEach((s, si) => {
         s.classList.toggle("active", si === idx)
-        if (s.tagName === "VIDEO") si === idx ? s.play().catch(() => {}) : s.pause()
+        if (s.tagName === "VIDEO") si === idx ? playFeedVideo(s) : s.pause()
       })
       dots.forEach((d, di) => d.classList.toggle("active", di === idx))
       applyOriginalRatio(slides[idx])
