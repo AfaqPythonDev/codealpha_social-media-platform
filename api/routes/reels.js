@@ -40,7 +40,7 @@ const REEL_SELECT = `
     p.id, p.caption, p.image_url, p.location, p.created_at, p.comments_enabled, p.hide_likes,
     p.cover_url, p.allow_remix, p.audio_id,
     u.id AS user_id, u.username, u.full_name, u.avatar_url,
-    a.title AS audio_title, a.artist_name AS audio_artist,
+    a.title AS audio_title, a.artist_name AS audio_artist, a.audio_url,
     (SELECT COUNT(*)::int FROM likes l WHERE l.post_id = p.id) AS like_count,
     (SELECT COUNT(*)::int FROM comments c WHERE c.post_id = p.id) AS comment_count,
     (SELECT COUNT(*)::int FROM post_views v WHERE v.post_id = p.id) AS view_count,
