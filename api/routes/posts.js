@@ -83,12 +83,28 @@ router.get("/hashtags/suggest", requireAuth, async (req, res) => {
 // Home feed: own posts + followed users + public posts, excluding muted
 router.get("/", requireAuth, async (req, res) => {
   try {
-    const posts = await visiblePosts(
+    const rows = await visiblePosts(
       req.user.id,
       `AND (u.id = $1 OR EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = $1 AND f.following_id = u.id) OR u.is_private = FALSE)
        AND NOT EXISTS (SELECT 1 FROM mutes m WHERE m.muter_id = $1 AND m.muted_id = u.id)
        AND (p.is_reel = FALSE OR p.reel_in_feed = TRUE)`,
     )
+
+    // Interleave photo posts and reels so the feed feels mixed:
+    // roughly 2 photo posts, then 1 reel, repeating. Each type keeps
+    // its own recency order; leftovers are appended at the end.
+    const photos = rows.filter((p) => !p.is_reel)
+    const reels = rows.filter((p) => p.is_reel)
+    const posts = []
+    let pi = 0
+    let ri = 0
+    while (pi < photos.length || ri < reels.length) {
+      for (let k = 0; k < 2 && pi < photos.length; k++) posts.push(photos[pi++])
+      if (ri < reels.length) posts.push(reels[ri++])
+      if (pi >= photos.length) {
+        while (ri < reels.length) posts.push(reels[ri++])
+      }
+    }
     res.json({ posts })
   } catch (err) {
     console.error("[v0] Feed error:", err)
