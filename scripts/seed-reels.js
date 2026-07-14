@@ -11,14 +11,6 @@ const sql = neon(process.env.DATABASE_URL)
 
 const proxy = (blobUrl) => "/api/media?u=" + encodeURIComponent(blobUrl)
 
-/* Royalty-free audio URLs from various creative commons sources */
-const AUDIO_URLS = {
-  upbeat: "https://www.hochmuth.com/uploads/1/3/6/1/13611351/kevin_macleod_-_happy_alley.mp3", // Energy
-  journey: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3", // Journey/driving
-  calm: "https://www.hochmuth.com/uploads/1/3/6/1/13611351/kevin_macleod_-_ukulele.mp3", // Peaceful
-  epic: "https://www.hochmuth.com/uploads/1/3/6/1/13611351/kevin_macleod_-_achievements.mp3", // Sports/drama
-}
-
 /* Reels: username -> real video + caption matching the actual footage */
 const REELS = [
   {
@@ -30,9 +22,6 @@ const REELS = [
       "These guys took street football to a whole new level. Watch till the end! #StreetFootball #Skills #Freestyle",
     location: "Lahore",
     hoursAgo: 4,
-    audioUrl: AUDIO_URLS.upbeat,
-    audioTitle: "Happy Alley",
-    audioArtist: "Kevin MacLeod",
   },
   {
     username: "ali_hassan",
@@ -42,9 +31,6 @@ const REELS = [
     caption: "Messi vs Ronaldo, settled once and for all on my desk. Who wins this one? #Messi #Ronaldo #Football",
     location: "Islamabad",
     hoursAgo: 9,
-    audioUrl: AUDIO_URLS.epic,
-    audioTitle: "Achievements",
-    audioArtist: "Kevin MacLeod",
   },
   {
     username: "bilal_ahmed",
@@ -55,9 +41,6 @@ const REELS = [
       "POV: driving straight into the mountains. Best therapy that money can't buy. #RoadTrip #MountainsAreCalling #Travel",
     location: "Karakoram Highway",
     hoursAgo: 14,
-    audioUrl: AUDIO_URLS.journey,
-    audioTitle: "SoundHelix Journey",
-    audioArtist: "Original Audio",
   },
   {
     username: "mahnoor_shaikh",
@@ -67,9 +50,6 @@ const REELS = [
     caption: "Front seat of the metro with the whole skyline ahead. The city moves different from up here. #Dubai #Travel #CityLife",
     location: "Dubai, UAE",
     hoursAgo: 20,
-    audioUrl: AUDIO_URLS.upbeat,
-    audioTitle: "Urban Energy",
-    audioArtist: "Kevin MacLeod",
   },
   {
     username: "ahmed_raza",
@@ -79,9 +59,6 @@ const REELS = [
     caption: "Left the camera rolling and just sat there. Sea, sunset, silence. #Sunset #SeaView #Peace",
     location: "Gwadar, Balochistan",
     hoursAgo: 27,
-    audioUrl: AUDIO_URLS.calm,
-    audioTitle: "Peaceful Moment",
-    audioArtist: "Kevin MacLeod",
   },
   {
     username: "fatima_noor",
@@ -91,9 +68,6 @@ const REELS = [
     caption: "Sound on for this one. Waves crashing on the rocks never gets old. #Ocean #Waves #SoundOn",
     location: "Coastal Highway, Balochistan",
     hoursAgo: 33,
-    audioUrl: AUDIO_URLS.calm,
-    audioTitle: "Ocean Waves",
-    audioArtist: "Original Audio",
   },
   {
     username: "ayesha_khan",
@@ -103,9 +77,6 @@ const REELS = [
     caption: "When the whole team finally ships the project. We earned this moment! #TeamWork #OfficeLife #Win",
     location: "Lahore",
     hoursAgo: 41,
-    audioUrl: AUDIO_URLS.upbeat,
-    audioTitle: "Victory!",
-    audioArtist: "Kevin MacLeod",
   },
   {
     username: "zainab_iqbal",
@@ -115,9 +86,6 @@ const REELS = [
     caption: "Wheat season back in the village. Punjab in one golden frame. #Punjab #WheatFields #GoldenHour",
     location: "Punjab",
     hoursAgo: 50,
-    audioUrl: AUDIO_URLS.calm,
-    audioTitle: "Golden Hour",
-    audioArtist: "Original Audio",
   },
 ]
 
@@ -203,8 +171,8 @@ async function main() {
 
     const createdAt = new Date(Date.now() - r.hoursAgo * 60 * 60 * 1000).toISOString()
     const track = await sql`
-      INSERT INTO audio_tracks (title, artist_name, owner_user_id, audio_url)
-      VALUES (${r.audioTitle || "Original Audio"}, ${r.audioArtist || r.username}, ${userId}, ${r.audioUrl || null})
+      INSERT INTO audio_tracks (title, artist_name, owner_user_id)
+      VALUES ('Original Audio', ${r.username}, ${userId})
       RETURNING id
     `
     const rows = await sql`

@@ -19,12 +19,9 @@ async function main() {
       artist_name VARCHAR(100) NOT NULL DEFAULT '',
       owner_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
       cover_url TEXT NOT NULL DEFAULT '',
-      audio_url TEXT NOT NULL DEFAULT '',
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `
-
-  await sql`ALTER TABLE audio_tracks ADD COLUMN IF NOT EXISTS audio_url TEXT NOT NULL DEFAULT ''`
 
   await sql`ALTER TABLE posts ADD COLUMN IF NOT EXISTS is_reel BOOLEAN NOT NULL DEFAULT FALSE`
   await sql`ALTER TABLE posts ADD COLUMN IF NOT EXISTS audio_id INTEGER REFERENCES audio_tracks(id) ON DELETE SET NULL`
