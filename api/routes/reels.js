@@ -2,6 +2,7 @@ import { Router } from "express"
 import { sql } from "../lib/db.js"
 import { requireAuth } from "../lib/auth.js"
 import { storeMediaIfDataUrl } from "../lib/media.js"
+import { listComments, createComment } from "../lib/comments.js"
 
 const router = Router()
 const audioRouter = Router()
@@ -267,16 +268,11 @@ router.post("/:id(\\d+)/view", requireAuth, async (req, res) => {
 
 router.get("/:id(\\d+)/comments", requireAuth, async (req, res) => {
   try {
-    const id = Number(req.params.id)
-    const comments = await sql`
-      SELECT c.id, c.content, c.created_at, u.id AS user_id, u.username, u.avatar_url
-      FROM comments c JOIN users u ON u.id = c.user_id
-      WHERE c.post_id = ${id}
-        AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = ${req.user.id} AND b.blocked_id = u.id) OR (b.blocker_id = u.id AND b.blocked_id = ${req.user.id}))
-      ORDER BY c.created_at ASC
-      LIMIT 200
-    `
-    res.json({ comments })
+    const data = await listComments(Number(req.params.id), req.user.id, {
+      limit: req.query.limit,
+      offset: req.query.offset,
+    })
+    res.json(data)
   } catch (err) {
     console.error("[v0] Reel comments error:", err)
     res.status(500).json({ error: "Failed to load comments" })
@@ -285,30 +281,10 @@ router.get("/:id(\\d+)/comments", requireAuth, async (req, res) => {
 
 router.post("/:id(\\d+)/comments", requireAuth, async (req, res) => {
   try {
-    const id = Number(req.params.id)
-    const { content } = req.body || {}
-    if (!content?.trim()) return res.status(400).json({ error: "Comment cannot be empty" })
-    if (content.length > 1000) return res.status(400).json({ error: "Comment is too long" })
-
-    const post = await sql`SELECT user_id, comments_enabled FROM posts WHERE id = ${id}`
-    if (post.length === 0) return res.status(404).json({ error: "Reel not found" })
-    if (!post[0].comments_enabled) return res.status(403).json({ error: "Comments are turned off for this Reel" })
-
-    const rows = await sql`
-      INSERT INTO comments (post_id, user_id, content)
-      VALUES (${id}, ${req.user.id}, ${content.trim()})
-      RETURNING id, content, created_at
-    `
-    if (post[0].user_id !== req.user.id) {
-      const prefs = await sql`SELECT notif_prefs FROM users WHERE id = ${post[0].user_id}`
-      if (prefs[0]?.notif_prefs?.comments !== false) {
-        await sql`INSERT INTO notifications (user_id, actor_id, type, post_id) VALUES (${post[0].user_id}, ${req.user.id}, 'comment', ${id})`
-      }
-    }
-    res.json({
-      comment: { ...rows[0], user_id: req.user.id, username: req.user.username, avatar_url: req.user.avatar_url },
-    })
+    const comment = await createComment(Number(req.params.id), req.user, req.body || {}, "Reel")
+    res.json({ comment })
   } catch (err) {
+    if (err?.status) return res.status(err.status).json({ error: err.message })
     console.error("[v0] Reel add comment error:", err)
     res.status(500).json({ error: "Failed to add comment" })
   }
