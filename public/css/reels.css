@@ -354,6 +354,13 @@
   display: flex;
   flex-direction: column;
   animation: commentsSlideIn 0.25s var(--ease-out-expo);
+  /* Re-scope shared comments UI tokens for the dark reels panel */
+  --foreground: var(--reels-fg);
+  --muted: var(--reels-muted);
+  --border: rgba(255, 255, 255, 0.12);
+  --background: var(--reels-surface);
+  --surface: var(--reels-surface);
+  color: var(--reels-fg);
 }
 @keyframes commentsSlideIn {
   from { transform: translateX(40px); opacity: 0; }
