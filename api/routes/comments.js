@@ -11,7 +11,7 @@ router.post("/:id(\\d+)/like", requireAuth, async (req, res) => {
     const exists = await sql`SELECT id FROM comments WHERE id = ${id}`
     if (exists.length === 0) return res.status(404).json({ error: "Comment not found" })
 
-    const existing = await sql`SELECT id FROM comment_likes WHERE comment_id = ${id} AND user_id = ${req.user.id}`
+    const existing = await sql`SELECT 1 FROM comment_likes WHERE comment_id = ${id} AND user_id = ${req.user.id}`
     let liked
     if (existing.length > 0) {
       await sql`DELETE FROM comment_likes WHERE comment_id = ${id} AND user_id = ${req.user.id}`
