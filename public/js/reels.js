@@ -403,13 +403,11 @@ async function openReelComments(item) {
       <span>Comments</span>
       <button class="reels-comments-close" aria-label="Close comments">&times;</button>
     </div>
-    <div class="reels-comments-list"><div class="spinner" style="margin:24px auto"></div></div>
-    <form class="reels-comment-form">
-      <input type="text" class="reels-comment-input" placeholder="Add a comment..." maxlength="1000" aria-label="Add a comment" />
-      <button type="submit" class="reels-comment-send">Post</button>
-    </form>`
+    <div class="reels-comments-body"></div>`
 
+  let ui = null
   const close = () => {
+    ui?.destroy()
     panel.classList.add("hidden")
     panel.innerHTML = ""
     // Video kept playing behind the panel; just return focus to the reel
@@ -418,57 +416,18 @@ async function openReelComments(item) {
   panel.querySelector(".reels-comments-close").addEventListener("click", close)
   panel._close = close
 
-  const list = panel.querySelector(".reels-comments-list")
-  const renderList = (comments) => {
-    if (comments.length === 0) {
-      list.innerHTML = '<div class="reels-comment-empty">No comments yet. Be the first!</div>'
-      return
-    }
-    list.innerHTML = comments
-      .map(
-        (c) => `
-      <div class="reels-comment-row">
-        ${avatarHtml(c, "sm")}
-        <div style="flex:1;min-width:0">
-          <a class="username" href="/profile/${escapeHtml(c.username)}">${escapeHtml(c.username)}</a>
-          <span>${richCaption(c.content)}</span>
-          <div class="time">${timeAgo(c.created_at)}</div>
-        </div>
-      </div>`,
-      )
-      .join("")
-  }
-
-  try {
-    const { comments } = await api(`/api/reels/${reel.id}/comments`)
-    renderList(comments)
-    list.scrollTop = list.scrollHeight
-  } catch (err) {
-    list.innerHTML = `<div class="reels-comment-empty">${escapeHtml(err.message)}</div>`
-  }
-
-  const form = panel.querySelector(".reels-comment-form")
-  const input = panel.querySelector(".reels-comment-input")
-  const send = panel.querySelector(".reels-comment-send")
-  input.addEventListener("input", () => send.classList.toggle("active", input.value.trim().length > 0))
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault()
-    const content = input.value.trim()
-    if (!content) return
-    try {
-      await api(`/api/reels/${reel.id}/comments`, { method: "POST", body: JSON.stringify({ content }) })
-      input.value = ""
-      send.classList.remove("active")
-      const { comments } = await api(`/api/reels/${reel.id}/comments`)
-      renderList(comments)
-      list.scrollTop = list.scrollHeight
+  // Full shared comments experience: replies, likes, pin, emoji, @mentions
+  ui = createCommentsUI(panel.querySelector(".reels-comments-body"), {
+    postId: reel.id,
+    endpointBase: `/api/reels/${reel.id}`,
+    postOwnerId: reel.user_id,
+    onCountChange: (count) => {
+      reel.comment_count = count
       const countSpan = item.querySelector(".reel-comment span")
-      if (countSpan) countSpan.textContent = formatPostCount(comments.length)
-    } catch (err) {
-      toast(err.message, true)
-    }
+      if (countSpan) countSpan.textContent = formatPostCount(count)
+    },
   })
-  setTimeout(() => input.focus(), 80)
+  setTimeout(() => panel.querySelector(".cmt-input")?.focus(), 80)
 }
 
 /* ---------- queue management ---------- */
