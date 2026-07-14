@@ -553,20 +553,7 @@ async function openArchiveView() {
 }
 
 async function openPostModal(postId) {
-  try {
-    const { post } = await api(`/api/posts/${postId}`)
-    const modal = openModal("Post", `<div id="pf-post-wrap">${postCardHtml(post)}</div>`)
-    const card = modal.querySelector(".post-card")
-    if (card)
-      wirePostCard(card, {
-        onRemoved: () => {
-          closeModal()
-          loadProfile()
-        },
-      })
-  } catch (err) {
-    toast(err.message, true)
-  }
+  openPostDetailModal(postId)
 }
 
 /* ---------- follow / moderation ---------- */

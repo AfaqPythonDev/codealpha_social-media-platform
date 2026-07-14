@@ -28,17 +28,7 @@ function renderPostGrid(grid, posts, emptyHtml) {
   })
 }
 
-/* Open a single post as a full card in a lightbox */
+/* Open a single post in the two-column detail modal (media + comments) */
 function openGridPostDetail(post) {
-  const backdrop = document.createElement("div")
-  backdrop.className = "modal-backdrop"
-  backdrop.id = "modal-backdrop"
-  backdrop.innerHTML = `<div class="post-detail-wrap">${postCardHtml(post)}</div>`
-  document.body.appendChild(backdrop)
-  backdrop.addEventListener("click", (e) => {
-    if (e.target === backdrop) closeModal()
-  })
-  const card = backdrop.querySelector(".post-card")
-  card.style.animationDelay = "0s"
-  wirePostCard(card, { onRemoved: () => closeModal() })
+  openPostDetailModal(post.id)
 }

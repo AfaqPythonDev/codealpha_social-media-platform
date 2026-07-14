@@ -67,15 +67,18 @@ function postCardHtml(post) {
     </div>
     <div class="post-body">
       <div class="like-count" data-hidden="${post.hide_likes && post.user_id !== currentUser.id ? "1" : ""}">${post.hide_likes && post.user_id !== currentUser.id ? "Likes hidden by author" : `${post.like_count} ${post.like_count === 1 ? "like" : "likes"}`}</div>
-      ${post.caption ? `<p class="post-caption"><a class="username" href="/profile/${escapeHtml(post.username)}">${escapeHtml(post.username)}</a>${richCaption(post.caption)}</p>` : ""}
+      ${post.caption ? `<p class="post-caption caption-open-detail" style="cursor:pointer"><a class="username" href="/profile/${escapeHtml(post.username)}">${escapeHtml(post.username)}</a>${richCaption(post.caption)}</p>` : ""}
       ${post.tagged_users?.length ? `<div class="tagged-row">with ${post.tagged_users.map((u) => `<a class="username" href="/profile/${escapeHtml(u)}">@${escapeHtml(u)}</a>`).join(" ")}</div>` : ""}
       ${post.comments_enabled === false ? '<div class="comments-off-note">Comments are turned off</div>' : post.comment_count > 0 ? `<button class="view-comments comment-toggle-btn">View all ${post.comment_count} comments</button>` : ""}
+      ${post.comments_enabled !== false && Array.isArray(post.preview_comments) && post.preview_comments.length ? `
+      <div class="preview-comments">
+        ${post.preview_comments.map((c) => `<p class="preview-comment"><a class="username" href="/profile/${escapeHtml(c.username)}">${escapeHtml(c.username)}</a>${richCaption(c.content)}</p>`).join("")}
+      </div>` : ""}
     </div>
-    <div class="comments-section hidden"></div>
     ${post.comments_enabled !== false ? `
     <form class="comment-form">
       <input type="text" class="comment-input" placeholder="Add a comment..." maxlength="1000" />
-      <button type="submit" class="comment-post-btn">Post</button>
+      <button type="submit" class="comment-post-btn" disabled>Post</button>
     </form>` : ""}
   </article>`
 }
@@ -267,85 +270,59 @@ function wirePostCard(el, { onRemoved } = {}) {
     openActionSheet(items)
   })
 
-  // Comments
-  const commentsSection = el.querySelector(".comments-section")
-
-  async function loadComments() {
-    commentsSection.innerHTML = '<div class="spinner" style="margin:16px auto"></div>'
-    commentsSection.classList.remove("hidden")
-    try {
-      const { comments } = await api(`/api/posts/${postId}/comments`)
-      renderComments(comments)
-    } catch (err) {
-      toast(err.message, true)
-    }
-  }
-
-  function renderComments(comments) {
-    if (comments.length === 0) {
-      commentsSection.innerHTML = '<p style="color:var(--muted);font-size:13px;padding:8px 0">No comments yet. Be the first!</p>'
-      return
-    }
-    commentsSection.innerHTML = comments
-      .map(
-        (c) => `
-      <div class="comment-row" data-comment-id="${c.id}">
-        ${avatarHtml(c, "sm")}
-        <div style="flex:1;min-width:0">
-          <a class="username" href="/profile/${escapeHtml(c.username)}">${escapeHtml(c.username)}</a>
-          <span>${richCaption(c.content)}</span>
-          <div class="time">${timeAgo(c.created_at)}</div>
-        </div>
-        ${c.user_id === currentUser.id || isOwner || currentUser.is_admin
-          ? '<button class="comment-delete" aria-label="Delete comment">Delete</button>'
-          : `<button class="comment-report" data-comment-id="${c.id}" aria-label="Report comment">Report</button>`}
-      </div>`
-      )
-      .join("")
-    commentsSection.querySelectorAll(".comment-delete").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const row = btn.closest(".comment-row")
-        try {
-          await api(`/api/posts/comments/${row.dataset.commentId}`, { method: "DELETE" })
-          row.remove()
-          toast("Comment deleted")
-        } catch (err) {
-          toast(err.message, true)
-        }
-      })
-    })
-    commentsSection.querySelectorAll(".comment-report").forEach((btn) => {
-      btn.addEventListener("click", () => openReportModal("comment", btn.dataset.commentId))
-    })
-  }
-
+  // Comments: comment icon, "View all X comments", and the caption itself
+  // all open the Post Detail Modal (two-column, full comment thread).
   el.querySelectorAll(".comment-toggle-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       if (btn.disabled) return
-      if (commentsSection.classList.contains("hidden")) loadComments()
-      else commentsSection.classList.add("hidden")
+      openPostDetailModal(postId)
     })
   })
+  el.querySelector(".caption-open-detail")?.addEventListener("click", (e) => {
+    if (e.target.closest("a")) return // let hashtag/mention/profile links navigate
+    openPostDetailModal(postId)
+  })
 
-  // Comment form
+  // Quick comment form (inline on the card)
   const form = el.querySelector(".comment-form")
   if (form) {
     const input = form.querySelector(".comment-input")
     const postBtn = form.querySelector(".comment-post-btn")
+    let submitting = false
     input.addEventListener("input", () => {
+      postBtn.disabled = input.value.trim().length === 0 || submitting
       postBtn.classList.toggle("active", input.value.trim().length > 0)
+    })
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && (e.isComposing || e.keyCode === 229)) e.preventDefault()
     })
     form.addEventListener("submit", async (e) => {
       e.preventDefault()
       const content = input.value.trim()
-      if (!content) return
+      if (!content || submitting) return
+      submitting = true
+      postBtn.disabled = true // double-submit guard
       try {
         await api(`/api/posts/${postId}/comments`, { method: "POST", body: JSON.stringify({ content }) })
         input.value = ""
         postBtn.classList.remove("active")
-        loadComments()
+        // Update the "View all X comments" link count in place
+        const body = el.querySelector(".post-body")
+        let link = el.querySelector(".view-comments")
+        const currentCount = link ? Number(link.textContent.replace(/\D/g, "")) || 0 : 0
+        if (!link) {
+          link = document.createElement("button")
+          link.className = "view-comments comment-toggle-btn"
+          link.addEventListener("click", () => openPostDetailModal(postId))
+          body.appendChild(link)
+        }
+        link.textContent = `View all ${currentCount + 1} comments`
+        toast("Comment posted")
       } catch (err) {
         toast(err.message, true)
+      } finally {
+        submitting = false
+        postBtn.disabled = input.value.trim().length === 0
       }
     })
   }
