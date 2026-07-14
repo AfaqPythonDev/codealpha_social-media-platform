@@ -125,25 +125,6 @@ function setupReelPlayback(item, reel) {
       if (item._engine && item._engine.clipIndex >= clips.length - 1) voAudio.currentTime = 0
     })
   }
-
-  // Background audio: plays when the reel plays (if audio_url is available)
-  if (reel.audio_url && !vo) {
-    try {
-      const bgAudio = new Audio(reel.audio_url)
-      bgAudio.preload = "auto"
-      bgAudio.volume = 0.6 // Background music at 60% volume
-      bgAudio.loop = true // Loop background music
-      item._bgAudio = bgAudio
-      video.addEventListener("play", () => {
-        bgAudio.muted = video.muted
-        bgAudio.play().catch(() => {})
-      })
-      video.addEventListener("pause", () => bgAudio.pause())
-      video.addEventListener("volumechange", () => (bgAudio.muted = video.muted))
-    } catch (err) {
-      console.warn("[v0] Failed to load background audio:", err)
-    }
-  }
   overlayLayer.innerHTML = overlays
     .map((o, i) => {
       const x = Number(o.position?.x) || 50
